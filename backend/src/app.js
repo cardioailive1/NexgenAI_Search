@@ -27,7 +27,7 @@ const productId = async (slug) => slug ? (await one('SELECT id FROM products WHE
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1); app.disable('x-powered-by');
-  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], fontSrc: ['https://fonts.gstatic.com'], imgSrc: ["'self'", 'data:'], connectSrc: ["'self'"], formAction: ["'self'"], upgradeInsecureRequests: cfg.appUrl.startsWith('https') ? [] : null } }, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:'], connectSrc: ["'self'"], formAction: ["'self'"], upgradeInsecureRequests: cfg.appUrl.startsWith('https') ? [] : null } }, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   // Sign-in uses a bearer token, never a cookie, so another site gains nothing by calling this API.
   app.use('/api', (req, res, next) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type,authorization', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store' });
@@ -46,7 +46,7 @@ export function createApp() {
 
   // ── Public: search ─────────────────────────────────────────────────
   const pub = express.Router(); app.use('/api/public', pub);
-  pub.get('/products', h(() => q('SELECT slug,name,tagline,keywords FROM products WHERE active ORDER BY sort, id')));
+  pub.get('/products', h(() => q('SELECT slug,name,tagline,keywords,plans FROM products WHERE active ORDER BY sort, id')));
   pub.get('/products/:slug', h(async (req) => found(await one('SELECT slug,name,tagline,description,features,url,plans FROM products WHERE slug=$1 AND active', [req.params.slug]))));
   pub.get('/articles/:id', h(async (req) => found(await one("SELECT c.id,c.title,c.body,c.created_at,p.name product,p.slug FROM content c LEFT JOIN products p ON p.id=c.product_id WHERE c.id=$1 AND c.status='published'", [id(req)]))));
   pub.get('/search', limit(60), h((req) => search(req.query.q, { page: Math.min(20, Math.max(1, parseInt(req.query.page) || 1)) })));
@@ -132,7 +132,7 @@ export function createApp() {
 
   // ── Overview ───────────────────────────────────────────────────────
   api.get('/overview', h(async () => {
-    const [stages, inv, week, tasks, runs, drafts, sources] = await Promise.all([
+    const [stages, inv, week, tasks, runs, drafts, sources, daily] = await Promise.all([
       q('SELECT stage, count(*)::int n FROM leads GROUP BY stage'),
       one(`SELECT coalesce(sum(total_cents) FILTER (WHERE status='open'),0)::float open, coalesce(sum(total_cents) FILTER (WHERE status='open' AND due_on<CURRENT_DATE),0)::float overdue,
         count(*) FILTER (WHERE status='open' AND due_on<CURRENT_DATE)::int overdue_n, coalesce(sum(total_cents) FILTER (WHERE status='paid' AND paid_at>now()-interval '30 days'),0)::float paid30 FROM invoices`),
@@ -141,9 +141,10 @@ export function createApp() {
       q("SELECT r.id::int, r.started_at, r.status, r.summary, a.name, a.skill FROM agent_runs r JOIN agents a ON a.id=r.agent_id ORDER BY r.id DESC LIMIT 12"),
       one("SELECT count(*)::int n FROM messages WHERE status='draft'"),
       q('SELECT source, count(*)::int n FROM leads GROUP BY source ORDER BY n DESC'),
+      q(`SELECT to_char(d,'YYYY-MM-DD') "day", count(l.id)::int n FROM generate_series(CURRENT_DATE-13,CURRENT_DATE,'1 day') d LEFT JOIN leads l ON l.created_at::date=d::date GROUP BY d ORDER BY d`),
     ]);
     const { currency } = await settings();
-    return { stages: Object.fromEntries(stages.map((s) => [s.stage, s.n])), inv, week, tasks, runs, drafts: drafts.n, sources, currency };
+    return { stages: Object.fromEntries(stages.map((s) => [s.stage, s.n])), inv, week, tasks, runs, drafts: drafts.n, sources, daily, currency };
   }));
   api.post('/tasks/:id/done', h(async (req) => { await q('UPDATE tasks SET done=true WHERE id=$1', [id(req)]); return {}; }));
 
