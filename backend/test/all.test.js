@@ -1,0 +1,159 @@
+// Needs an empty database: TEST_DATABASE_URL=postgres://... npm test   (its tables are wiped)
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import dns from 'node:dns';
+const realLookup = dns.lookup; dns.lookup = (h, o, cb) => h === 'harborlaw.test' ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : realLookup(h, o, cb);
+Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL || 'postgres://pgt@localhost:5544/t', NODE_ENV: 'test', ADMIN_EMAIL: 'boss@corverxis.test', ADMIN_PASSWORD: 'correct-horse-battery', APP_URL: 'https://search.test',
+  ALLOW_PRIVATE_FETCH: 'true', BRAVE_SEARCH_API_KEY: 'k', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@corverxis.test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', WEBHOOK_KEY: 'hook', NEXGEN_API_KEY: '', ANTHROPIC_API_KEY: '' });
+
+const { q, one, migrate, saveSettings, pool } = await import('../src/db.js');
+await q('DROP SCHEMA public CASCADE'); await q('CREATE SCHEMA public');
+await migrate(); await migrate(); // twice: it must be repeatable
+const { loadSecret, dispatch, propose, unsubToken } = await import('../src/messages.js'); await loadSecret();
+await (await import('../src/seed.js')).seed(); await (await import('../src/auth.js')).ensureAdmin();
+const S = await import('../src/search.js'); await S.indexProducts(); await S.refreshTerms();
+const { runNow, planAgent, tick } = await import('../src/agents.js');
+const { stripe } = await import('../src/billing.js');
+const { isPrivate, robotsAllows } = await import('../src/fetchpage.js');
+const { createApp } = await import('../src/app.js');
+
+const realFetch = fetch; const mails = []; let web = []; let mailFail = null;
+globalThis.fetch = async (u, o) => {
+  if (String(u).startsWith('https://api.resend.com')) { if (mailFail) return new Response(JSON.stringify({ message: 'x' }), { status: mailFail }); mails.push(JSON.parse(o.body)); return new Response('{"id":"1"}'); }
+  if (String(u).startsWith('https://api.search.brave.com')) return new Response(JSON.stringify({ web: { results: web } }));
+  return realFetch(u, o);
+};
+let base, srv, site, token;
+const call = async (method, path, body, auth = true) => { const r = await realFetch(base + path, { method, headers: { 'content-type': 'application/json', ...(auth && token && { authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) }); return { status: r.status, data: await r.json().catch(() => null) }; };
+const skill = async (s) => runNow((await one('SELECT id FROM agents WHERE skill=$1 ORDER BY id LIMIT 1', [s])).id);
+before(async () => {
+  srv = createApp().listen(0); base = `http://127.0.0.1:${srv.address().port}`;
+  site = http.createServer((req, res) => {
+    if (req.url === '/robots.txt') { res.setHeader('content-type', 'text/plain'); return res.end('User-agent: *\nDisallow: /private'); }
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/contact') return res.end('<title>Contact</title><p>Write to jane.doe@harborlaw.test or <a href="mailto:info@harborlaw.test">info</a></p>');
+    res.end('<title>Harbor Law | Attorneys</title><meta name="description" content="A law firm"><p>We are a law firm of solo attorneys and corporate legal departments, serving government agencies in the region.</p><a href="/contact">Contact</a><a href="/private/x">x</a>');
+  }).listen(0);
+  token = (await call('POST', '/api/auth/login', { email: 'BOSS@corverxis.test', password: 'correct-horse-battery' })).data.token;
+});
+after(async () => { srv.close(); site.close(); await pool.end(); });
+
+test('search: relevance, synonyms, typos, exclusion, junk', async () => {
+  const top = async (x) => (await S.search(x)).results[0]?.title;
+  assert.equal(await top('contract drafting'), 'NexGen Legal'); assert.equal(await top('lawyer'), 'NexGen Legal'); assert.equal(await top('flashcards'), 'NexGen Study');
+  assert.equal(await top('nexgenai'), 'NexgenAI'); assert.equal(await top('nexgen ai'), 'NexgenAI'); assert.equal(await top('ai agents'), 'NexgenAI'); assert.equal(await top('api key'), 'NexGen Console'); assert.equal(await top('powerpoint slides'), 'NexGen Chat'); assert.equal(await top('telehealth clinic'), 'MedCRM'); assert.equal(await top('predictive maintenance sensors'), 'NexGen Sense'); assert.equal(await top('fda submission'), 'NexGen Life'); assert.equal(await top('nexgen finance'), 'NexGen Finance'); assert.equal(await top('camera inspection'), 'Corverxis Vision'); assert.equal(await top('software for bookkeeping'), 'NexGen Finance');
+  assert.deepEqual((await S.search('contract drafting for my law firm')).results.map((r) => r.title), ['NexGen Legal']); assert.ok((await S.search('nexgen')).total >= 6);
+  const typo = await S.search('acounting sofware'); assert.equal(typo.results[0].title, 'NexGen Finance'); assert.match(typo.corrected, /accounting/);
+  assert.ok(!(await S.search('nexgen -legal')).results.some((r) => r.title === 'NexGen Legal'));
+  assert.equal((await S.search('zzqxv wvvkq')).total, 0);
+  for (const x of ["'; drop table leads;--", '(((', '"', '& | !', '-', ':*', '日本', 'a'.repeat(5000)]) await S.search(x);
+  assert.ok((await S.suggest('nexgen f')).includes('NexGen Finance')); assert.deepEqual(await S.suggest('%%'), []);
+});
+test('routes need a sign-in; members cannot change settings', async () => {
+  for (const p of ['/api/leads', '/api/overview', '/api/invoices', '/api/settings', '/api/users']) assert.equal((await call('GET', p, null, false)).status, 401, p);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'boss@corverxis.test', password: 'nope' })).status, 401);
+  await call('POST', '/api/users', { email: 'm@x.co', password: 'member-password-1', role: 'member' });
+  const admin = token; token = (await call('POST', '/api/auth/login', { email: 'm@x.co', password: 'member-password-1' })).data.token;
+  assert.equal((await call('PUT', '/api/settings', { company_name: 'x' })).status, 403); assert.equal((await call('GET', '/api/hooks-info')).status, 403); assert.equal((await call('GET', '/api/leads')).status, 200); token = admin;
+  assert.equal((await call('GET', '/api/leads/99999999999')).status, 404);
+});
+test('private addresses and robots rules', () => {
+  for (const ip of ['127.0.0.1', '10.1.1.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1', '100.64.0.1']) assert.ok(isPrivate(ip), ip);
+  assert.ok(!isPrivate('8.8.8.8')); assert.ok(!isPrivate('2606:4700::1111'));
+  const r = 'User-agent: *\nDisallow: /a\nAllow: /a/b\n\nUser-agent: other\nDisallow: /'; assert.ok(!robotsAllows(r, '/a/x')); assert.ok(robotsAllows(r, '/a/b')); assert.ok(robotsAllows(r, '/z'));
+});
+let quoteTok, invTok;
+test('enquiry → qualified → approved email → reply → quote → invoice → paid', async () => {
+  assert.equal((await call('POST', '/api/public/leads', { name: 'A', email: 'bad' }, false)).status, 400);
+  assert.equal((await call('POST', '/api/public/leads', { name: 'Ada Osei', email: 'ada@oseilaw.com', company: 'Osei Law', product: 'nexgen-legal', message: 'We need pricing for a team of 5 this month' }, false)).status, 200);
+  await skill('qualify');
+  const l = await one("SELECT * FROM leads WHERE email='ada@oseilaw.com'"); assert.equal(l.stage, 'qualified'); assert.ok(l.score >= 70); assert.ok(l.consent);
+  await skill('outreach'); await skill('outreach');
+  const ms = await q('SELECT * FROM messages WHERE lead_id=$1', [l.id]); assert.equal(ms.length, 1); assert.equal(ms[0].status, 'draft');
+  await call('POST', `/api/messages/${ms[0].id}/approve`); await dispatch(); assert.equal(mails.length, 0, 'marketing waits for a postal address');
+  await saveSettings({ company_address: '1 Main St, Accra' }); await q('UPDATE messages SET claimed_at=NULL'); await dispatch(); await dispatch();
+  assert.equal(mails.length, 1); assert.match(mails[0].text, /1 Main St[\s\S]*unsubscribe/); assert.ok(mails[0].headers['List-Unsubscribe']);
+  assert.equal((await one('SELECT stage FROM leads WHERE id=$1', [l.id])).stage, 'contacted');
+  await skill('outreach'); assert.equal((await q("SELECT 1 FROM messages WHERE kind='followup'")).length, 0, 'too soon');
+  await q("UPDATE messages SET sent_at=now()-interval '5 days'"); await skill('outreach'); assert.equal((await q("SELECT 1 FROM messages WHERE kind='followup' AND status='draft'")).length, 1);
+  assert.deepEqual((await call('POST', '/api/hooks/replies/hook', { from: 'Ada <ADA@oseilaw.com>', subject: 'Re', text: 'Yes please, send a quote' }, false)).data, { matched: true });
+  assert.equal((await one("SELECT status FROM messages WHERE kind='followup'")).status, 'cancelled');
+  await skill('closer');
+  const quote = await one('SELECT * FROM quotes WHERE lead_id=$1', [l.id]); assert.equal(quote.total_cents, 14900); assert.equal(quote.status, 'draft'); quoteTok = quote.token;
+  assert.equal((await call('GET', `/api/public/quotes/${quoteTok}`, null, false)).status, 404, 'drafts are not public');
+  assert.equal((await call('POST', `/api/quotes/${quote.id}/send`)).status, 200); assert.equal((await call('POST', `/api/quotes/${quote.id}/send`)).status, 400);
+  assert.equal((await call('GET', `/api/public/quotes/${quoteTok}`, null, false)).data.total_cents, 14900);
+  const both = await Promise.all([1, 2].map(() => call('POST', `/api/public/quotes/${quoteTok}/accept`, { name: 'Ada Osei' }, false))); assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  const inv = await one('SELECT * FROM invoices WHERE quote_id=$1', [quote.id]); invTok = inv.token; assert.equal((await one('SELECT stage FROM leads WHERE id=$1', [l.id])).stage, 'won');
+  await dispatch(); assert.ok(mails.some((m) => m.subject.includes(inv.number) && m.text.includes(`https://search.test/pay/${invTok}`)));
+  // Stripe webhook: forged, wrong amount, right, repeated
+  const hook = (o, good = true) => { const p = JSON.stringify({ id: 'evt', object: 'event', type: 'checkout.session.completed', data: { object: o } }); return realFetch(`${base}/api/hooks/stripe`, { method: 'POST', body: p, headers: { 'stripe-signature': good ? stripe.webhooks.generateTestHeaderString({ payload: p, secret: 'whsec_x' }) : 't=1,v1=00' } }).then((r) => r.status); };
+  const sess = { id: 'cs_1', payment_status: 'paid', amount_total: 14900, currency: 'usd', metadata: { invoice_id: String(inv.id) } }; const st = async () => (await one('SELECT status FROM invoices WHERE id=$1', [inv.id])).status;
+  assert.equal(await hook(sess, false), 400); assert.equal(await hook({ ...sess, amount_total: 1 }), 200); assert.equal(await hook({ ...sess, payment_status: 'unpaid' }), 200); assert.equal(await st(), 'open');
+  assert.equal(await hook(sess), 200); assert.equal(await st(), 'paid'); assert.equal(await hook(sess), 200); assert.equal((await q("SELECT 1 FROM tasks WHERE key LIKE 'double%'")).length, 0);
+  await hook({ ...sess, id: 'cs_2' }); assert.equal((await q("SELECT 1 FROM tasks WHERE key LIKE 'double%'")).length, 1);
+});
+test('monthly plans invoice once per month', async () => {
+  await q('UPDATE quotes SET next_invoice_on=CURRENT_DATE'); await skill('collect'); await skill('collect');
+  // the first invoice already covers today's period, so nothing is billed twice
+  assert.equal((await q('SELECT 1 FROM invoices WHERE quote_id IS NOT NULL')).length, 1);
+  await q("UPDATE quotes SET accepted_at=now()-interval '1 month', next_invoice_on=CURRENT_DATE-1"); await skill('collect'); await skill('collect');
+  assert.equal((await q('SELECT 1 FROM invoices WHERE quote_id IS NOT NULL')).length, 2); assert.ok((await one('SELECT next_invoice_on>CURRENT_DATE ok FROM quotes')).ok);
+});
+test('collections: each reminder once, stops when paid, escalates', async () => {
+  const mk = async (days) => { const { data } = await call('POST', '/api/invoices', { bill_to_name: `Buyer ${days}`, bill_to_email: `b${days}@x.co`, items: [{ description: 'Work', qty: 1, unit_cents: 5000 }] }); await q('UPDATE invoices SET issued_on=CURRENT_DATE-60, due_on=CURRENT_DATE-$2::int WHERE id=$1', [data.id, days]); return data.id; };
+  const a = await mk(4), b = await mk(35), c = await mk(-10);
+  stripe.checkout.sessions.retrieve = async () => ({ payment_status: 'unpaid' });
+  await skill('collect'); await skill('collect'); const n = async (i) => (await q("SELECT 1 FROM messages WHERE kind='reminder' AND invoice_id=$1", [i])).length;
+  assert.deepEqual([await n(a), await n(b), await n(c)], [1, 1, 0]); assert.equal((await q("SELECT 1 FROM tasks WHERE key=$1 AND NOT done", [`overdue-${b}`])).length, 1);
+  await q('UPDATE invoices SET due_on=due_on-4 WHERE id=$1', [a]); await skill('collect'); assert.equal(await n(a), 2);
+  const before = mails.length; await call('POST', `/api/invoices/${a}/paid`, {}); await call('POST', `/api/invoices/${b}/paid`, {});
+  await dispatch(20); assert.equal(mails.slice(before).filter((m) => /overdue/.test(m.subject)).length, 0, 'no reminder after payment');
+  assert.equal((await one('SELECT done FROM tasks WHERE key=$1', [`overdue-${b}`])).done, true); assert.equal((await call('POST', `/api/invoices/${a}/paid`, {})).status, 404);
+  assert.equal((await call('POST', '/api/invoices', { bill_to_name: 'x', bill_to_email: 'x@x.co', items: [{ description: 'x', qty: 1.5, unit_cents: 100 }] })).status, 400);
+});
+test('scout reads real pages, keeps shared inboxes only, and cold email always waits for approval', async () => {
+  const legal = await one("SELECT id FROM products WHERE slug='nexgen-legal'"); const port = site.address().port;
+  web = [{ title: 'Harbor', url: `http://harborlaw.test:${port}/`, description: '' }, { title: 'FB', url: 'https://www.facebook.com/x', description: '' }];
+  await q("UPDATE agents SET product_id=$1, autonomy='auto', config='{\"queries\":[\"law firms\"]}' WHERE skill='scout'", [legal.id]); await q("UPDATE agents SET autonomy='auto' WHERE skill='outreach'");
+  const r = await skill('scout'); const l = await one("SELECT * FROM leads WHERE source='scout'"); assert.ok(l, JSON.stringify(r)); assert.equal(l.email, 'info@harborlaw.test'); assert.equal(l.consent, false);
+  await skill('scout'); assert.equal((await q("SELECT 1 FROM leads WHERE source='scout'")).length, 1);
+  await q("UPDATE leads SET stage='qualified' WHERE id=$1", [l.id]); await skill('outreach'); assert.equal((await one("SELECT status FROM messages WHERE lead_id=$1", [l.id])).status, 'draft');
+});
+test('automatic agents may email people who wrote first; unsubscribe is final', async () => {
+  await call('POST', '/api/hooks/google-ads?product=nexgen-ai', { google_key: 'hook', campaign_id: 7, user_column_data: [{ column_id: 'FULL_NAME', string_value: 'Kofi B' }, { column_id: 'WORK_EMAIL', string_value: 'kofi@acme.io' }, { column_id: 'COMPANY_NAME', string_value: 'Acme' }] }, false);
+  assert.equal((await call('POST', '/api/hooks/google-ads', { google_key: 'no' }, false)).status, 401);
+  const l = await one("SELECT * FROM leads WHERE email='kofi@acme.io'"); assert.equal(l.source, 'google_ads'); assert.equal(l.stage, 'qualified');
+  await skill('outreach'); assert.equal((await one('SELECT status FROM messages WHERE lead_id=$1', [l.id])).status, 'queued');
+  assert.equal((await call('POST', `/api/public/unsubscribe?e=kofi@acme.io&t=bad`, null, false)).status, 400);
+  assert.equal((await call('POST', `/api/public/unsubscribe?e=kofi@acme.io&t=${unsubToken('kofi@acme.io')}`, null, false)).status, 200);
+  assert.equal((await one('SELECT status FROM messages WHERE lead_id=$1', [l.id])).status, 'cancelled');
+  const n = mails.length; await propose({ lead: l, agent: { id: null, autonomy: 'auto' }, kind: 'outreach', subject: 's', body: 'b' }); await dispatch(20); assert.ok(!mails.slice(n).some((m) => m.to[0] === 'kofi@acme.io'));
+});
+test('email failures: temporary ones retry, permanent ones stop', async () => {
+  const l = await one("SELECT * FROM leads WHERE email='ada@oseilaw.com'"); const m = await propose({ lead: l, agent: { id: null, autonomy: 'auto' }, kind: 'reply', subject: 'x', body: 'b' }); const st = async () => (await one('SELECT status FROM messages WHERE id=$1', [m.id])).status;
+  mailFail = 500; await dispatch(1); assert.equal(await st(), 'queued'); await q('UPDATE messages SET claimed_at=NULL'); mailFail = 422; await dispatch(1); assert.equal(await st(), 'failed'); mailFail = null;
+  assert.equal((await call('POST', `/api/leads/${l.id}/message`, { subject: 'Hello', body: 'By hand' })).status, 200); await dispatch(1); assert.equal(mails.at(-1).subject, 'Hello'); assert.ok(!mails.at(-1).headers);
+});
+test('ads: drafted by the agent, shown when active, clicks counted, leads attributed', async () => {
+  await skill('ads'); const ad = (await q("SELECT a.* FROM ads a JOIN products p ON p.id=a.product_id WHERE p.slug='nexgen-legal'"))[0]; assert.equal(ad.status, 'draft'); assert.equal((await S.search('nda contract')).ads.length, 0);
+  assert.equal((await call('PUT', `/api/ads/${ad.id}`, { ...ad, status: 'active' })).status, 200);
+  const r = await S.search('nda contract'); assert.equal(r.ads[0].id, ad.id); assert.equal((await S.search('flashcards')).ads.length, 0);
+  await call('POST', `/api/public/ads/${ad.id}/click`, {}, false); assert.equal((await one('SELECT clicks FROM ads WHERE id=$1', [ad.id])).clicks, 1);
+  await call('POST', '/api/public/leads', { name: 'Z', email: 'z@zlaw.com', ad: ad.id, product: 'nexgen-legal' }, false); assert.equal((await one("SELECT source FROM leads WHERE email='z@zlaw.com'")).source, 'ad');
+});
+test('indexer crawls a site within robots rules; articles become searchable', async () => {
+  await q('DELETE FROM sources'); await call('POST', '/api/sources', { url: `http://localhost:${site.address().port}/`, max_pages: 5 }); const r = await skill('index'); assert.match(r.summary, /2 pages/); assert.ok(!(await q("SELECT url FROM documents WHERE url LIKE '%private%'")).length);
+  assert.ok((await S.search('harbor attorneys')).results.some((x) => /Harbor/.test(x.title)));
+  const c = (await call('POST', '/api/content', { title: 'Choosing a quilting platform', body: 'Quilting needs patience and thread.' })).data; assert.equal((await S.search('quilting')).total, 0);
+  await call('PUT', `/api/content/${c.id}`, { ...c, status: 'published' }); assert.equal((await S.search('quilting')).total, 1); assert.equal((await call('GET', `/api/public/articles/${c.id}`, null, false)).status, 200);
+});
+test('agent builder and scheduler', async () => {
+  const p = await planAgent('Find dental clinics in Ohio for NexGen Finance'); assert.equal(p.skill, 'scout'); assert.ok(p.product_id); assert.equal((await planAgent('Chase overdue invoices')).skill, 'collect');
+  assert.equal((await call('POST', '/api/agents', { ...p, enabled: false })).status, 200); assert.equal((await call('POST', '/api/agents', { ...p, skill: 'constructor' })).status, 400);
+  await q("UPDATE agents SET next_run_at=now()+interval '1 day'"); const c = await one("UPDATE agents SET next_run_at=now() WHERE skill='qualify' RETURNING id"); const n = (await q('SELECT 1 FROM agent_runs WHERE agent_id=$1', [c.id])).length;
+  await Promise.all([tick(), tick()]); await new Promise((r) => setTimeout(r, 400)); assert.equal((await q('SELECT 1 FROM agent_runs WHERE agent_id=$1', [c.id])).length, n + 1);
+  for (const p of ['/api/overview', '/api/agents', '/api/messages', '/api/quotes', '/api/invoices', '/api/ads', '/api/content', '/api/products', '/api/index', '/api/settings', '/api/users', '/api/public/products']) assert.equal((await call('GET', p)).status, 200, p);
+  assert.equal((await skill('content')).status, 'needs setup');
+});

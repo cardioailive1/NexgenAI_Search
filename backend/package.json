@@ -1,0 +1,21 @@
+{
+  "name": "nexgenai-search-api",
+  "version": "1.0.0",
+  "description": "NexgenAI Search Engine: search, sales agents and billing API",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "express": "^4.21.0",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^8.0.0",
+    "pg": "^8.13.0",
+    "stripe": "^17.0.0"
+  }
+}

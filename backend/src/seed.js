@@ -1,0 +1,58 @@
+import { q, one } from './db.js';
+const m = (name, usd, popular) => ({ name, amount_cents: usd * 100, interval: 'month', ...(popular && { popular: true }) });
+// Taken from the product sites and repositories. Edit them in the app under Products.
+const PRODUCTS = [
+  ['nexgen-ai', 'NexgenAI', 'Four AI agents that turn a task into a checked, finished result', 'Every task goes through a team of specialist agents: Research, Analysis, Action and Quality. You get a reviewed deliverable instead of a first draft.',
+    ['Research, Analysis, Action and Quality agents', 'More than 40 ready-made agents', 'Attach documents to a task', 'Watch each agent work live'], 'nexgen ai, ai agents, agent, automation, workflow, business, multi-agent, assistant, productivity, nexagent', 'consulting firms, marketing agencies, operations teams, small businesses',
+    'https://nexgen-ai-9wlr.onrender.com', [m('Starter', 99), m('Professional', 299, true)]],
+  ['nexgen-console', 'NexGen Console', 'Build with the NexGen Flash and Pro models by chat, code or API', 'A workbench for developers. Try the NexGen models, generate code, create agents with memory and documents, and manage your API keys.',
+    ['Chat and code playground', 'API keys and usage credits', 'Agents, memory and document upload', 'Team seats with shared credit'], 'llm, api, api key, model, models, developer, console, tokens, code, coding, inference, frontier lab', 'software companies, startups building with AI, developers, IT service providers',
+    'https://www.nexgenaiconsole.com', [m('Pro', 20, true), m('Max', 100), m('Ultra', 200)]],
+  ['nexgen-study', 'NexGen Study', 'Your AI study partner for notes, essays, flashcards and research', 'One calm workspace for students and researchers. Turn lectures and readings into notes, flashcards and slide decks, draft essays, format citations and get nursing exam support.',
+    ['Study notes and lecture summaries', 'Essay writer and research assistant', 'Flashcards, citations and slide decks', 'Nursing, medicine and STEM tools', '7-day free trial'], 'study, student, students, essay, notes, flashcards, citations, nursing, exam, university, college, research, tutor', 'universities, nursing schools, tutoring centers, students, graduate researchers',
+    'https://nexgenaistudy.com', [m('Scholar', 29, true), m('Researcher', 59)]],
+  ['nexgen-chat', 'NexGen Chat', 'AI chat that also makes slides, documents and graphics', 'Chat with the NexGen models and turn the answer into a slide deck, a Word document, a graphic or a knowledge base.',
+    ['Answers, writing and image analysis', 'PowerPoint and Word files', 'Graphics and social media visuals', 'Knowledge bases and FAQs', 'Free plan with 5 prompts a month'], 'chat, chatbot, ai chat, slides, powerpoint, word, documents, graphics, design, images, writing', 'small businesses, marketing teams, freelancers, professionals',
+    'https://nexgenchatt.com', [m('Flash', 9), m('Pro', 15, true), m('Ultra', 25)]],
+  ['nexgen-legal', 'NexGen Legal', 'AI drafting for legal and government documents', 'Draft contracts, court filings, legislation and government documents with formats for many jurisdictions. Every draft is ready for a lawyer to review.',
+    ['Court and litigation documents', 'Contracts and agreements', 'Government and legislative drafting', 'International law module'], 'legal, law, contract, contracts, nda, litigation, court, lawyer, government, legislation, agreement', 'law firms, solo attorneys, corporate legal departments, government agencies',
+    'https://nexgenlegal.org', [m('Solo Practitioner', 49), m('Law Firm', 149, true), m('Government', 499)]],
+  ['nexgen-life', 'NexGen Life', 'AI documentation for medical devices, drugs and clinical trials', 'Prepare regulatory and quality documents across the life sciences journey, from device files and FDA submission drafts to clinical trial and quality management records.',
+    ['Medical device documentation', 'FDA submission drafts, including 510(k) and eCTD', 'Clinical trial and drug development documents', 'Quality management documents'], 'life sciences, fda, 510(k), medical device, clinical trials, regulatory, biotech, pharma, drug, quality', 'medical device manufacturers, biotech startups, clinical research organizations, regulatory consultants',
+    'https://nesgenlife.studio', [m('Starter', 99), m('Professional', 499, true)]],
+  ['nexgen-finance', 'NexGen Finance', 'AI financial statements, accounting, audit and market analysis', 'Prepare income statements, balance sheets, ledgers and audit papers from your own figures, and study companies and markets with ratio analysis and forecasts.',
+    ['Income statement, balance sheet and cash flow', 'Journal entries, ledger and bank reconciliation', 'Audit planning and findings reports', 'Company valuation and ratio analysis', 'Free plan available'], 'finance, accounting, audit, bookkeeping, ledger, financial statements, tax, valuation, market analysis, payroll', 'accounting firms, bookkeeping services, finance teams, auditors',
+    'https://nexgen-finance.onrender.com', [m('Starter', 29), m('Professional', 79, true)]],
+  ['medcrm', 'MedCRM', 'A CRM for medical practices, with scheduling and telehealth', 'Keep patients, appointments, telehealth visits and reports in one workspace built for cardiology and specialty care.',
+    ['Patient records and care pipeline', 'Scheduling and telehealth', 'AI agents for admin work and reports', 'FHIR, HL7 and PACS connections'], 'medical crm, crm, patients, clinic, hospital, cardiology, telehealth, scheduling, healthcare, practice', 'cardiology practices, specialty clinics, medical groups',
+    'https://cardioaimed.com', []],
+  ['nexgen-sense', 'NexGen Sense', 'Sensor AI that spots equipment trouble early', 'Sensor monitoring and predictive maintenance for industrial systems.',
+    ['Sensor monitoring', 'Predictive maintenance'], 'sensor, sensors, iot, predictive maintenance, equipment, industrial, monitoring, machines', 'manufacturers, mining companies, utilities, plant operators',
+    'https://www.nexgensense.com', []],
+  ['ghana-digital-health', 'Ghana Digital Health', 'A health AI platform for Ghana and West Africa', 'Digital health tools for care providers in Ghana and across West Africa.',
+    ['Built for Ghana and West Africa'], 'ghana, africa, west africa, digital health, healthcare, hospital, clinic', 'hospitals in Ghana, clinics in West Africa, health ministries, health NGOs',
+    'https://digitalhealthgh.com', []],
+  ['corverxis-one', 'CorverxisONE', 'One platform for running a manufacturing operation', 'Production, quality, supply chain, maintenance and ERP connections in one place for automotive, aerospace and other manufacturers.',
+    ['Production and scheduling', 'Quality control, PPAP and FMEA', 'Supply chain and inventory', 'Sensors and predictive maintenance'], 'manufacturing, mes, production, quality, factory, supply chain, erp, maintenance, automotive, aerospace, oee', 'automotive parts manufacturers, aerospace suppliers, machine shops, contract manufacturers', '', []],
+  ['corverxis-vision', 'Corverxis Vision', 'Machine vision for inspecting parts on the line', 'Inspect parts with cameras: find defects, measure dimensions, read codes and check colors and assembly.',
+    ['Defect detection', 'Measurement and pattern matching', 'Barcode and text reading', 'Color and presence checks'], 'machine vision, inspection, camera, defect, defects, barcode, ocr, measurement, quality', 'electronics manufacturers, metal fabrication shops, packaging plants', '', []],
+  ['nexgen-social', 'NexgenSocial', 'A social network for communities, groups and live video', 'Profiles, friends, threads, photo and video posts, groups and live streams, with a Premium tier for the marketplace and advertising.',
+    ['Friends, follows and groups', 'Threads, photos and video', 'Live streams', 'Premium marketplace'], 'social, community, network, groups, video, livestream, friends, creators', 'community organizations, creators, local clubs', 'https://nexgensocialnet.com', []],
+];
+const AGENTS = [ // name, skill, every N minutes, config, instructions
+  ['Scout', 'scout', 360, { max_per_run: 8 }, ''], ['Qualifier', 'qualify', 10, {}, ''],
+  ['Outreach', 'outreach', 60, { followup_days: 4, max_followups: 2 }, ''], ['Closer', 'closer', 30, {}, ''],
+  ['Collector', 'collect', 180, {}, ''], ['Ad Manager', 'ads', 1440, {}, ''], ['Indexer', 'index', 720, { refresh_hours: 24 }, ''],
+  ['Content Writer', 'content', 10080, {}, 'An article that answers a question the ideal customer would search for.'],
+];
+export async function seed() {
+  if (await one("SELECT 1 FROM settings WHERE key='seeded'")) return; // only ever once, so deletions stick
+  for (const [i, [slug, name, tagline, description, features, keywords, ideal, url, plans]] of PRODUCTS.entries()) {
+    const p = await one(`INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [slug, name, tagline, description, JSON.stringify(features), keywords, ideal, url, JSON.stringify(plans), i + 1]);
+    if (p && url) await q('INSERT INTO sources (url,product_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [url, p.id]);
+  }
+  await q("INSERT INTO sources (url,max_pages) VALUES ('https://www.corverxis.com',40) ON CONFLICT DO NOTHING");
+  for (const [name, skill, mins, config, ins] of AGENTS) await q('INSERT INTO agents (name,skill,interval_minutes,config,instructions) VALUES ($1,$2,$3,$4,$5)', [name, skill, mins, JSON.stringify(config), ins]);
+  await q("INSERT INTO settings VALUES ('seeded','true') ON CONFLICT DO NOTHING");
+}
