@@ -12,8 +12,8 @@ const opt = (v, l, on) => html`<option value="${v}" ${on ? 'selected' : ''}>${l}
 const prodSel = (v, none = 'Any product') => html`<label>Product<select name="product_id">${opt('', none, !v)}${prods.map((p) => opt(p.id, p.name, p.id === v))}</select></label>`;
 const kw = (s) => String(s || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 let page = '';
-function show(name, head, body) {
-  const label = NAV.find((n) => n[0] === name)[1]; title(label);
+function show(name, head, body, heading) {
+  const label = heading || NAV.find((n) => n[0] === name)[1]; title(label);
   root.innerHTML = html`<div class="shell"><nav class="side" aria-label="Main"><a class="brand" href="/"><img src="/logo.svg" alt="Search home">NexgenAI</a>${NAV.map(([k, l]) => html`<a class="n" href="/app${k && `/${k}`}" ${k === name ? html`aria-current="page"` : ''}>${l}</a>`)}<div class="end"><button class="link" data-do="logout" style="padding:10px 12px">Sign out</button></div></nav><main class="main"><div class="head"><h1>${label}</h1><div class="acts">${head}</div></div>${body}</main></div>`;
   if (page !== name) { page = name; } $('.side [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
@@ -41,8 +41,14 @@ const V = {
   },
   async agents() {
     const a = await get('/agents');
-    return () => show('agents', '', html`<section class="sec box"><h2>Build an agent</h2><form class="form" data-do="plan" style="margin-top:12px"><label>Describe the job in your own words<textarea name="text" required minlength="5" placeholder="Find accounting firms in Ohio with 10 to 50 staff for NexGen Finance"></textarea></label><div class="acts"><button class="go">Build agent</button><button type="button" data-do="agent">Set up by hand</button></div></form></section>
+    return () => show('agents', html`<a class="btn" href="/app/guide">How agents work</a>`, html`<section class="sec box"><h2>Build an agent</h2><form class="form" data-do="plan" style="margin-top:12px"><label>Describe the job in your own words<textarea name="text" required minlength="5" placeholder="Find accounting firms in Ohio with 10 to 50 staff for NexGen Finance"></textarea></label><div class="acts"><button class="go">Build agent</button><button type="button" data-do="agent">Set up by hand</button></div></form></section>
       ${a.map((x) => html`<div class="agent"><div class="${x.enabled ? '' : 'off'}"><h3>${x.name}</h3><div class="mute small">${SK[x.skill][0]}${x.product && ` for ${x.product}`}. Every ${EVERY.find((e) => e[0] === x.interval_minutes)?.[1] || `${x.interval_minutes} minutes`}.${['outreach', 'closer', 'ads'].includes(x.skill) ? x.autonomy === 'auto' ? ' Works on its own.' : ' Asks before acting.' : ''}</div><div class="small" style="margin-top:4px">${x.enabled ? st(x.last_status === 'ok' ? 'Running' : x.last_status ? cap(x.last_status) : 'Starting', x.last_status === 'ok' ? 'ok' : 'warn') : st('Paused')} ${x.last_summary && html`<span class="mute">${x.last_summary.replace(/\.$/, '')}, ${ago(x.last_run_at)}</span>`}</div></div><div class="acts"><button class="sm" data-do="run" data-id="${x.id}">Run now</button><button class="sm" data-do="runs" data-id="${x.id}" data-n="${x.name}">History</button><button class="sm" data-do="agent" data-j="${JSON.stringify(x)}">Edit</button></div></div>`)}`);
+  },
+  async guide() {
+    return () => { show('agents', html`<a class="btn" href="/app/agents">Back to agents</a>`, html`<p style="max-width:65ch">An agent has a goal, a few tools and a schedule. On each turn it checks what needs doing, does it or drafts it for you, then waits for its next turn. Follow one sale to see how yours hand work to each other.</p>
+      <div class="guide"><svg viewBox="0 0 400 360" aria-hidden="true"><polygon points="${CORNERS.map((c) => c.join()).join(' ')}"/>${CORNERS.map(([x, y], i) => html`<circle class="gd" cx="${x}" cy="${y}" r="9"/><text x="${x + [0, 20, 20, 0, -20, -20][i]}" y="${y + [-22, 6, 6, 34, 6, 6][i]}" text-anchor="${['middle', 'start', 'start', 'middle', 'end', 'end'][i]}">${GUIDE[i][0]}</text>`)}<g id="gt"><circle r="17"/><circle r="6"/></g></svg>
+      <div><ol>${GUIDE.map(([n, t], i) => html`<li><button data-do="gstep" data-i="${i}">${n}: ${t}</button></li>`)}</ol><div class="box" aria-live="polite" id="gtext"></div><div class="acts" style="margin-top:14px"><button class="sm" data-do="gback">Back</button><button class="sm go" data-do="gnext">Next</button></div></div></div>
+      <section class="sec" style="max-width:65ch"><h2>Working in the background</h2><p><b>Ad Manager</b> writes the sponsored results on your search page. <b>Indexer</b> rereads your product sites so search stays current. <b>Content Writer</b> drafts articles for you to publish.</p></section>`, 'How agents work'); step(0); };
   },
   async leads(p) {
     const stage = p.get('stage') || '', s = p.get('q') || ''; const l = await get(`/leads?${new URLSearchParams({ stage, q: s })}`);
@@ -85,6 +91,23 @@ const V = {
       <section class="sec"><h2>Your password</h2><form class="form" data-do="password" style="max-width:360px"><label>Current password<input name="current" type="password" required autocomplete="current-password"></label><label>New password, 12 characters or more<input name="next" type="password" minlength="12" required autocomplete="new-password"></label><div><button>Change password</button></div></form></section>`);
   },
 };
+// One sale, passed around the corners of the logo.
+const CORNERS = [[200, 60], [304, 120], [304, 240], [200, 300], [96, 240], [96, 120]];
+const GUIDE = [
+  ['Scout', 'finds a company', 'It searches the web for companies that match your ideal customer, reads the public contact page and adds a lead. It needs the Brave key.'],
+  ['Qualifier', 'scores the lead', 'It gives the lead a score out of 100 and lists the reasons. Leads above the score you choose in Settings count as qualified.'],
+  ['Outreach', 'drafts an email', 'It writes a short first email from the facts on your Products page. If nobody answers, it drafts up to two follow-ups.'],
+  ['You', 'approve it', 'Send, edit or discard the draft in the Outbox. Nothing goes to a company Scout found until you approve it.'],
+  ['Closer', 'answers the reply', 'When their reply is added to the lead, it drafts an answer and a quote. You check the quote and send it.'],
+  ['Collector', 'gets you paid', 'Accepting the quote creates the invoice. Collector sends reminders until it is paid, and asks you to call if it stays overdue.'],
+];
+let at6 = 0;
+function step(i) {
+  at6 = i; const [n, t, d] = GUIDE[i]; $('#gt').style.transform = `translate(${CORNERS[i].join('px,')}px)`; $('#gtext').innerHTML = html`<h2>${n} ${t}</h2><p style="margin:8px 0 0">${d}</p>`;
+  document.querySelectorAll('.guide li button').forEach((b, k) => b.setAttribute('aria-current', k === i ? 'step' : 'false')); document.querySelectorAll('.guide text').forEach((x, k) => x.classList.toggle('on', k === i));
+  $('[data-do=gback]').style.visibility = i ? '' : 'hidden'; $('[data-do=gnext]').textContent = i === 5 ? 'Start again' : 'Next';
+}
+acts.gstep = (b) => step(Number(b.dataset.i)); acts.gnext = () => step((at6 + 1) % 6); acts.gback = () => step(Math.max(0, at6 - 1));
 const J = (b) => b.dataset.j ? JSON.parse(b.dataset.j) : {};
 const act = (n, f, msg) => { acts[n] = async (b, e) => { if (await f(b, e) === false) return; if (msg) toast(msg); await again(); }; };
 const saveForm = (n, path, conv, msg) => act(n, async (f) => { const v = conv(values(f)); f.dataset.id ? await put(`${path}/${f.dataset.id}`, v) : await post(path, v); closeDrawer(); }, msg);
