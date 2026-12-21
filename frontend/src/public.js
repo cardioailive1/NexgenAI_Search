@@ -1,27 +1,31 @@
-import { html, $, root, get, post, acts, go, values, toast, money, date, title, hasToken, setToken, api } from './lib.js';
+import { html, $, root, get, post, acts, go, values, toast, money, date, title, icon, themeBtn, hasToken, setToken, api } from './lib.js';
 
-const top = () => html`<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="">NexgenAI Search</a><a class="btn sm" href="${hasToken() ? '/app' : '/login'}">${hasToken() ? 'Dashboard' : 'Sign in'}</a></header>`;
+const top = () => html`<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="">NexgenAI Search</a><div class="acts">${themeBtn()}<a class="btn sm" href="${hasToken() ? '/app' : '/login'}">${hasToken() ? 'Dashboard' : 'Sign in'}</a></div></header>`;
 const foot = html`<footer class="foot"><a href="https://www.corverxis.com" target="_blank" rel="noopener">Corverxis Technologies</a>, AI Engineering &amp; Consulting</footer>`;
 const show = (v) => { root.innerHTML = html`${top()}${v}${foot}`; };
-const sbox = (q = '') => html`<div class="sbox"><form data-do="search" role="search"><input id="q" name="q" value="${q}" aria-label="Search" placeholder="Draft a contract, study for an exam, balance the books" autocomplete="off" maxlength="200" role="combobox" aria-expanded="false" aria-controls="sug"><button class="go">Search</button></form><div class="sug" id="sug" role="listbox" hidden></div></div>`;
+const sbox = (q = '') => html`<div class="sbox"><form data-do="search" role="search">${icon('index')}<input id="q" name="q" value="${q}" aria-label="Search" placeholder="Draft a contract, study for an exam, balance the books" autocomplete="off" maxlength="200" role="combobox" aria-expanded="false" aria-controls="sug"><button class="go">Search</button></form><div class="sug" id="sug" role="listbox" hidden></div></div>`;
 
-// The logo's six corners each hold a product. They light up as you type something they can help with.
-const PTS = [[380, 40], [480, 98], [480, 214], [380, 272], [280, 214], [280, 98]];
+// The logo's six corners each hold a product. A line runs out to every one that can help with what you type.
+const PTS = [[260, 60], [390, 135], [390, 285], [260, 360], [130, 285], [130, 135]];
 function mesh(ps) {
-  const at = (k) => PTS.map(([x, y]) => [380 + (x - 380) * k, 156 + (y - 156) * k]); const poly = (p) => p.map((c) => c.join(',')).join(' '); const mid = at(0.68), core = at(0.4);
-  return html`<svg class="mesh" viewBox="0 0 760 312" role="navigation" aria-label="Products"><polygon class="l o" points="${poly(PTS)}" style="fill:#022741"/><polygon class="l" points="${poly(mid)}" style="fill:#02304a"/><polygon class="l" points="${poly(core)}" style="fill:#00405c"/>
-    ${PTS.map((p, i) => html`<line class="l" x1="${p[0]}" y1="${p[1]}" x2="${mid[i][0]}" y2="${mid[i][1]}"/>`)}<circle cx="380" cy="156" r="17" fill="#02d3fc"/><circle cx="380" cy="156" r="8" fill="#021830"/><circle cx="380" cy="156" r="3.5" fill="#02d3fc"/>
-    ${ps.slice(0, 6).map((p, i) => { const [x, y] = PTS[i]; const side = i === 1 || i === 2 ? 1 : i > 3 ? -1 : 0; return html`<a href="/p/${p.slug}" data-k="${`${p.name} ${p.keywords}`.toLowerCase()}"><circle class="h" cx="${x}" cy="${y}" r="26"/><circle class="r" cx="${x}" cy="${y}" r="17" fill="none"/><circle class="d" cx="${x}" cy="${y}" r="8"/><text x="${x + side * 28}" y="${side ? y + 6 : i ? y + 38 : y - 22}" text-anchor="${side > 0 ? 'start' : side < 0 ? 'end' : 'middle'}">${p.name}</text></a>`; })}</svg>`;
+  const at = (k) => PTS.map(([x, y]) => [260 + (x - 260) * k, 210 + (y - 210) * k]); const poly = (p) => p.map((c) => c.join(',')).join(' '); const mid = at(0.7), core = at(0.42);
+  return html`<svg class="mesh" viewBox="0 0 520 420" role="navigation" aria-label="Main products"><polygon class="l o p1" points="${poly(PTS)}"/><polygon class="l p2" points="${poly(mid)}"/><polygon class="l p3" points="${poly(core)}"/>${PTS.map((p, i) => html`<line class="l" x1="${p[0]}" y1="${p[1]}" x2="${mid[i][0]}" y2="${mid[i][1]}"/>`)}
+    ${ps.slice(0, 6).map((p, i) => { const [x, y] = PTS[i]; const side = i === 1 || i === 2 ? 1 : i > 3 ? -1 : 0; const nm = p.name.split(' '); const two = side && p.name.length > 9 && nm.length > 1; return html`<a href="/p/${p.slug}" data-k="${`${p.name} ${p.keywords}`.toLowerCase()}"><line class="ray" pathLength="1" x1="260" y1="210" x2="${x}" y2="${y}"/><circle class="h" cx="${x}" cy="${y}" r="30"/><circle class="d" cx="${x}" cy="${y}" r="9"/><text x="${x + side * 24}" y="${side ? y + (two ? -3 : 5) : i ? y + 38 : y - 22}" text-anchor="${side > 0 ? 'start' : side < 0 ? 'end' : 'middle'}">${two ? html`<tspan>${nm[0]}</tspan><tspan x="${x + side * 24}" dy="18">${nm.slice(1).join(' ')}</tspan>` : p.name}</text></a>`; })}<circle class="hub" cx="260" cy="210" r="23"/><circle class="pupil" cx="260" cy="210" r="11"/><circle class="hub" cx="260" cy="210" r="5"/></svg>`;
 }
+const price = (p) => { const l = (p.plans || []).filter((x) => x.amount_cents).sort((a, b) => a.amount_cents - b.amount_cents)[0]; return l ? `From ${money(l.amount_cents)}${l.interval === 'month' ? ' a month' : ''}` : 'Ask for a price'; };
 export async function home() {
-  title(''); const draw = (ps) => show(html`<main class="hero">${mesh(ps)}<h1>Find the Nexgen product for the job</h1><p>Say what you need done. We'll show you which product does it and what it costs.</p>${sbox()}${ps.length > 6 && html`<div class="also">Also from Corverxis: ${ps.slice(6).map((p) => html`<a href="/p/${p.slug}">${p.name}</a>`)}</div>`}</main>`);
-  draw([]); try { const ps = await get('/public/products'); const v = $('#q')?.value; if (location.pathname !== '/') return; draw(ps); $('#q').value = v || ''; } catch (e) { toast(e.message, true); }
-  if (matchMedia('(min-width:861px)').matches) $('#q')?.focus();
+  title(''); const draw = (ps) => show(html`<main><section class="hero"><div><h1>Find the Nexgen product for the job</h1><p class="lead">Say what you need done. We'll show you which product does it and what it costs.</p>${sbox()}</div><div class="net">${mesh(ps)}</div></section>
+    ${ps.length > 0 && html`<section class="dir" id="dir"><h2>All products</h2><ul>${ps.map((p) => html`<li data-k="${`${p.name} ${p.keywords}`.toLowerCase()}"><a href="/p/${p.slug}"><span class="wide">${p.name}</span><span>${p.tagline}</span><span class="pr num">${price(p)}</span></a></li>`)}</ul></section>`}</main>`);
+  draw([]); try { const ps = await get('/public/products'); const v = $('#q')?.value; if (location.pathname !== '/') return; draw(ps); $('#q').value = v || ''; light(v || ''); } catch (e) { toast(e.message, true); }
+  if (matchMedia('(min-width:861px)').matches) $('#q')?.focus({ preventScroll: true });
+}
+function light(v) {
+  const ws = v.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => ` ${w.replace(/(s|ing)$/, '')}`); let any = false;
+  document.querySelectorAll('.mesh a, .dir li').forEach((a) => { const on = ws.some((w) => ` ${a.dataset.k}`.includes(w)); any ||= on; a.classList.toggle(a.tagName === 'LI' ? 'hit' : 'lit', on); }); $('#dir')?.classList.toggle('f', any);
 }
 let st, sel = -1, seq = 0;
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'q') return; const v = e.target.value.trim().toLowerCase(); const ws = v.split(/\s+/).filter((w) => w.length > 2);
-  document.querySelectorAll('.mesh a').forEach((a) => a.classList.toggle('lit', ws.some((w) => (` ${a.dataset.k}`).includes(` ${w.replace(/(s|ing)$/, '')}`))));
+  if (e.target.id !== 'q') return; const v = e.target.value.trim().toLowerCase(); light(v);
   clearTimeout(st); st = setTimeout(async () => { const n = ++seq; const r = v.length > 1 ? await get(`/public/suggest?q=${encodeURIComponent(v)}`).catch(() => []) : []; const box = $('#sug'); if (n !== seq || !box || document.activeElement?.id !== 'q') return; sel = -1; box.hidden = !r.length; $('#q').setAttribute('aria-expanded', !!r.length); box.innerHTML = html`${r.map((s, i) => html`<button type="button" role="option" id="s${i}" data-do="pick">${s}</button>`)}`; }, 140);
 });
 document.addEventListener('keydown', (e) => {
@@ -59,8 +63,8 @@ acts.tab = (b) => go(b.dataset.u); acts.hit = (a) => { post('/public/click', { d
 
 export async function product(slug, p) {
   const x = await get(`/public/products/${encodeURIComponent(slug)}`); title(x.name);
-  show(html`<main class="wrap" style="padding-top:28px"><div class="cols"><div><h1 style="font-size:clamp(30px,5vw,42px)">${x.name}</h1><p style="font-size:20px;color:#fff;margin:12px 0 18px">${x.tagline}</p><p style="max-width:62ch">${x.description}</p><ul class="feat">${x.features.map((f) => html`<li>${f}</li>`)}</ul>
-    ${x.url && html`<a class="btn go" href="${x.url}" target="_blank" rel="noopener">Open ${x.name}</a>`}${x.plans.length ? html`<section style="margin-top:36px;max-width:460px"><h2 style="margin-bottom:12px">Plans</h2>${x.plans.map((l) => html`<div class="plan"><span>${l.name}</span><b class="num">${l.amount_cents ? `${money(l.amount_cents)}${l.interval === 'month' ? ' a month' : ''}` : 'Free'}</b></div>`)}</section>` : ''}</div>
+  show(html`<main class="wrap" style="padding-top:28px"><div class="cols"><div><h1 class="big">${x.name}</h1><p style="font-size:21px;color:var(--ink);margin:18px 0 18px;max-width:40ch">${x.tagline}</p><p style="max-width:62ch">${x.description}</p><ul class="feat">${x.features.map((f) => html`<li>${f}</li>`)}</ul>
+    ${x.url && html`<a class="btn go" href="${x.url}" target="_blank" rel="noopener">Open ${x.name}</a>`}${x.plans.length ? html`<section style="margin-top:44px"><h2 style="margin-bottom:14px">Plans</h2><div class="plans">${x.plans.map((l) => html`<div class="plan ${l.popular ? 'pop' : ''}">${l.name}<span class="wide num">${l.amount_cents ? money(l.amount_cents) : 'Free'}</span><span class="mute small">${l.amount_cents ? l.interval === 'month' ? 'a month' : 'one time' : ''}${l.popular ? '. Most popular' : ''}</span></div>`)}</div></section>` : ''}</div>
     <aside class="box"><h2>Ask about ${x.name}</h2><p class="mute small">${x.plans.length ? 'Questions, a demo, or a quote for your team.' : 'Tell us about your setup and we\'ll send a quote.'}</p>${leadForm({ product: slug, ad: p.get('ad') })}</aside></div></main>`);
 }
 export async function article(id) { const a = await get(`/public/articles/${id}`); title(a.title); show(html`<main class="article"><h1>${a.title}</h1><p class="mute small" style="margin:10px 0 24px">${date(a.created_at)}</p><div class="pre">${a.body}</div>${a.slug && html`<p style="margin-top:32px"><a class="btn go" href="/p/${a.slug}">See ${a.product}</a></p>`}</main>`); }
@@ -68,7 +72,7 @@ export async function article(id) { const a = await get(`/public/articles/${id}`
 const lines = (x) => html`<div class="tw"><table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>${x.items.map((i) => html`<tr><td>${i.description}</td><td class="r num">${i.qty}</td><td class="r num">${money(i.qty * i.unit_cents, x.currency)}</td></tr>`)}</tbody></table></div>`;
 export async function quote(tok) {
   const x = await get(`/public/quotes/${tok}`); title('Your quote');
-  show(html`<main class="paper"><div class="box"><p class="mute">Quote from ${x.seller} for ${x.name || x.company}</p><div class="sum num">${money(x.total_cents, x.currency)}${x.interval === 'month' && html`<span class="mute" style="font-size:18px;font-weight:600"> a month</span>`}</div><div style="margin:20px 0">${lines(x)}</div>${x.note && html`<p class="pre">${x.note}</p>`}
+  show(html`<main class="paper"><div class="box"><p class="mute">Quote from ${x.seller} for ${x.name || x.company}</p><div class="sum num">${money(x.total_cents, x.currency)}${x.interval === 'month' && html`<span class="mute" style="font-size:18px;font-weight:500;letter-spacing:0"> a month</span>`}</div><div style="margin:20px 0">${lines(x)}</div>${x.note && html`<p class="pre">${x.note}</p>`}
     ${x.status === 'sent' ? html`<p class="mute">Valid until ${date(x.valid_until)}. ${x.interval === 'month' ? `Accepting starts a monthly plan. We'll email an invoice today and each month, due in ${x.terms} days, until you cancel.` : `We'll email the invoice when you accept. It is due in ${x.terms} days.`}</p><form class="form" data-do="accept" data-t="${tok}"><label>Type your full name to accept<input name="name" required minlength="2" autocomplete="name"></label><div class="acts"><button class="go">Accept quote</button><button type="button" data-do="decline" data-t="${tok}">Decline</button></div></form>`
       : x.status === 'accepted' ? html`<p>Accepted by ${x.accepted_by} on ${date(x.accepted_at)}.</p>${x.invoice && html`<a class="btn go" href="/pay/${x.invoice}">View invoice</a>`}` : html`<p>This quote has ${x.status === 'declined' ? 'been declined' : 'expired'}. Reply to our email if you'd like a new one.</p>`}</div></main>`);
 }
