@@ -1,0 +1,59 @@
+# NexgenAI Search Engine
+
+A public search engine for Nexgen and Corverxis products, with agents behind it that find leads, follow up, close and collect payment.
+
+- `backend/` Express API, agent scheduler, PostgreSQL
+- `frontend/` static site: search, product pages, quotes, invoices and the dashboard at `/app`
+- `render.yaml` creates the API, the site and the database
+
+## Deploy on Render
+
+1. Push this folder to a GitHub repository.
+2. In Render choose **New > Blueprint** and pick the repository.
+3. Enter `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters). Every other key can be added later.
+4. When both services are live, copy the address of **nexgenai-search** into `APP_URL` on **nexgenai-search-api**. Until then, links in emails open the copy of the site that the API serves.
+5. Open the site, sign in, and fill in **Settings > Postal address**. Sales emails wait until it is there.
+
+If the site build says it needs `API_URL`, set `API_URL` on **nexgenai-search** to the API's address and deploy again.
+
+## Turn on each part
+
+| Key on nexgenai-search-api | What it turns on |
+|---|---|
+| `NEXGEN_API_KEY` (create it at nexgenaiconsole.com) | Search answers, written emails, articles, the agent builder. `ANTHROPIC_API_KEY` works instead. |
+| `BRAVE_SEARCH_API_KEY` | The Web tab and the Scout agent. Paid per search; `DAILY_WEB_SEARCHES` caps it. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Sending email. Verify your domain in Resend first. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card payments. Point a Stripe webhook at `<API address>/api/hooks/stripe` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`. |
+
+Google Ads lead forms, Zapier and email replies connect through the addresses in **Settings**.
+
+## What agents do without asking
+
+| Agent | On its own | Waits for you |
+|---|---|---|
+| Scout, Qualifier, Indexer | Everything | |
+| Outreach, Closer | Nothing by default. Set to automatic, they email people who contacted you first. | Emails to companies Scout found or you imported, always. Quotes, always. |
+| Collector | Issues monthly invoices, sends reminders, confirms Stripe payments | Phone calls for long-overdue invoices |
+| Ad Manager | Drafts ads. Set to automatic, it publishes and pauses them in this search engine. | Google Ads budget and publishing |
+| Content Writer | Drafts | Publishing |
+
+Rules for unsolicited business email differ by country. Check the ones for the places you sell to before approving cold email.
+
+## Let the search engine read your own sites
+
+`nexgenlegal.org` and `www.nexgensense.com` turn away automated readers in their `robots.txt`. To have their pages in search, add this there:
+
+```
+User-agent: NexgenAISearchBot
+Allow: /
+```
+
+## Run locally
+
+```bash
+cd backend && npm install && node ../frontend/build.js
+DATABASE_URL=postgres://localhost/nexgen ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=at-least-12-chars npm start
+# http://localhost:4000
+
+TEST_DATABASE_URL=postgres://localhost/empty_test_db npm test   # wipes that database
+```
