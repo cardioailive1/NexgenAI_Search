@@ -48,7 +48,7 @@ const V = {
   },
   async guide() {
     return () => { show('agents', html`<a class="btn" href="/app/agents">Back to agents</a>`, html`<p style="max-width:65ch">An agent has a goal, a few tools and a schedule. On each turn it checks what needs doing, does it or drafts it for you, then waits for its next turn. Follow one sale to see how yours hand work to each other.</p>
-      <div class="guide"><svg viewBox="0 0 400 360" aria-hidden="true"><polygon points="${CORNERS.map((c) => c.join()).join(' ')}"/>${CORNERS.map(([x, y], i) => html`<circle class="gd" cx="${x}" cy="${y}" r="9"/><text x="${x + [0, 20, 20, 0, -20, -20][i]}" y="${y + [-22, 6, 6, 34, 6, 6][i]}" text-anchor="${['middle', 'start', 'start', 'middle', 'end', 'end'][i]}">${GUIDE[i][0]}</text>`)}<g id="gt"><circle r="17"/><circle r="6"/></g></svg>
+      <div class="guide"><svg viewBox="0 0 400 416" aria-hidden="true">${MARK}${CORNERS.map(([x, y], i) => html`<circle class="gd" cx="${x}" cy="${y}" r="9"/><text x="${x + [0, 20, 20, 0, -20, -20][i]}" y="${y + [-22, 6, 6, 34, 6, 6][i]}" text-anchor="${['middle', 'start', 'start', 'middle', 'end', 'end'][i]}">${GUIDE[i][0]}</text>`)}<text class="wm" x="200" y="386" text-anchor="middle">CORVERXIS</text><text class="wt" x="203" y="408" text-anchor="middle">TECHNOLOGIES</text><g id="gt"><circle r="17"/><circle r="6"/></g></svg>
       <div><ol>${GUIDE.map(([n, t], i) => html`<li><button data-do="gstep" data-i="${i}">${n}: ${t}</button></li>`)}</ol><div class="box" aria-live="polite" id="gtext"></div><div class="acts" style="margin-top:14px"><button class="sm" data-do="gback">Back</button><button class="sm go" data-do="gnext">Next</button></div></div></div>
       <section class="sec" style="max-width:65ch"><h2>Working in the background</h2><p><b>Ad Manager</b> writes the sponsored results on your search page. <b>Indexer</b> rereads your product sites so search stays current. <b>Content Writer</b> drafts articles for you to publish.</p></section>`, 'How agents work'); step(0); };
   },
@@ -97,6 +97,10 @@ const V = {
 };
 // One sale, passed around the corners of the logo.
 const CORNERS = [[200, 60], [304, 120], [304, 240], [200, 300], [96, 240], [96, 120]];
+// The Corverxis mark, drawn to the logo's proportions. Its outer edge is the loop the sale travels.
+const ring = (k) => CORNERS.map(([x, y]) => [200 + (x - 200) * k, 180 + (y - 180) * k]); const pts = (r) => r.map((c) => c.join()).join(' ');
+const spokes = (a, b) => ring(a).map(([x, y], i) => html`<line x1="${x}" y1="${y}" x2="${ring(b)[i][0]}" y2="${ring(b)[i][1]}"/>`);
+const MARK = html`<g class="mk"><polygon class="m1" points="${pts(CORNERS)}"/><polygon class="m2" points="${pts(ring(0.69))}"/><polygon class="m3" points="${pts(ring(0.42))}"/>${spokes(1, 0.69)}<g class="in">${spokes(0.42, 0.19)}</g>${ring(0.69).map(([x, y]) => html`<circle class="nd" cx="${x}" cy="${y}" r="4"/>`)}<circle class="eye" cx="200" cy="180" r="17"/><circle class="pup" cx="200" cy="180" r="8.5"/><circle class="eye" cx="200" cy="180" r="3.5"/></g>`;
 const GUIDE = [
   ['Scout', 'finds a company', 'It searches the web for companies that match your ideal customer, reads the public contact page and adds a lead. It needs the Brave key.'],
   ['Qualifier', 'scores the lead', 'It gives the lead a score out of 100 and lists the reasons. Leads above the score you choose in Settings count as qualified.'],
