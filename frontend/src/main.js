@@ -1,8 +1,8 @@
-import { onRoute, hasToken, go } from './lib.js';
+import { onRoute, hasToken, go, seoRoute } from './lib.js';
 import * as P from './public.js';
 import { dash, forget } from './dash.js';
 async function route() {
-  const p = new URLSearchParams(location.search); const [, a = '', b = ''] = location.pathname.split('/'); const at = location.href;
+  seoRoute(); const p = new URLSearchParams(location.search); const [, a = '', b = ''] = location.pathname.split('/'); const at = location.href;
   try {
     if (!a) return await P.home(); if (a === 'search') return await P.results(p); if (a === 'p' && b) return await P.product(b, p); if (a === 'a' && b) return await P.article(b);
     if (a === 'quote' && b) return await P.quote(b); if (a === 'pay' && b) return await P.pay(b, p); if (a === 'unsubscribe') return P.unsubscribe(p);
