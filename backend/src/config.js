@@ -21,5 +21,5 @@ export const cfg = {
 export const status = () => ({
   ai: cfg.nexgenUrl && cfg.nexgenKey ? 'NexGen' : cfg.anthropicKey ? 'Claude' : null,
   web: !!cfg.braveKey, email: !!(cfg.resendKey && cfg.emailFrom),
-  stripe: !!cfg.stripeKey, stripeWebhook: !!cfg.stripeWebhookSecret,
+  stripe: !!cfg.stripeKey, stripeWebhook: !!cfg.stripeWebhookSecret, appUrl: !!(env.APP_URL || '').trim(),
 });

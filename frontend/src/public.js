@@ -1,4 +1,4 @@
-import { html, $, root, get, post, acts, go, values, toast, money, date, title, icon, themeBtn, hasToken, setToken, api } from './lib.js';
+import { html, $, root, get, post, acts, go, values, toast, money, date, title, describe, boot, icon, themeBtn, hasToken, setToken, api } from './lib.js';
 
 const top = () => html`<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="">NexgenAI Search</a><div class="acts">${themeBtn()}<a class="btn sm" href="${hasToken() ? '/app' : '/login'}">${hasToken() ? 'Dashboard' : 'Sign in'}</a></div></header>`;
 const foot = html`<footer class="foot"><a href="https://www.corverxis.com" target="_blank" rel="noopener">Corverxis Technologies</a>, AI Engineering &amp; Consulting</footer>`;
@@ -16,7 +16,8 @@ const price = (p) => { const l = (p.plans || []).filter((x) => x.amount_cents).s
 export async function home() {
   title(''); const draw = (ps) => show(html`<main><section class="hero"><div><h1>Find the Nexgen product for the job</h1><p class="lead">Say what you need done. We'll show you which product does it and what it costs.</p>${sbox()}</div><div class="net">${mesh(ps)}</div></section>
     ${ps.length > 0 && html`<section class="dir" id="dir"><h2>All products</h2><ul>${ps.map((p) => html`<li data-k="${`${p.name} ${p.keywords}`.toLowerCase()}"><a href="/p/${p.slug}"><span class="wide">${p.name}</span><span>${p.tagline}</span><span class="pr num">${price(p)}</span></a></li>`)}</ul></section>`}</main>`);
-  draw([]); try { const ps = await get('/public/products'); const v = $('#q')?.value; if (location.pathname !== '/') return; draw(ps); $('#q').value = v || ''; light(v || ''); } catch (e) { toast(e.message, true); }
+  const say = (ps) => ps.length && describe(`Find the right Nexgen AI product for the job: ${ps.slice(0, 5).map((p) => p.name).join(', ')} and more from Corverxis Technologies. Compare plans and prices.`);
+  draw(boot?.products || []); say(boot?.products || []); try { const ps = await get('/public/products'); say(ps); const v = $('#q')?.value; if (location.pathname !== '/') return; draw(ps); $('#q').value = v || ''; light(v || ''); } catch (e) { toast(e.message, true); }
   if (matchMedia('(min-width:861px)').matches) $('#q')?.focus({ preventScroll: true });
 }
 function light(v) {
@@ -62,12 +63,12 @@ export async function results(p) {
 acts.tab = (b) => go(b.dataset.u); acts.hit = (a) => { post('/public/click', { doc: Number(a.dataset.id), log: cur?.log }).catch(() => {}); }; acts.adhit = (a) => { post(`/public/ads/${a.dataset.id}/click`).catch(() => {}); };
 
 export async function product(slug, p) {
-  const x = await get(`/public/products/${encodeURIComponent(slug)}`); title(x.name);
+  const x = await get(`/public/products/${encodeURIComponent(slug)}`); document.title = `${x.name}: ${x.tagline}`.length <= 68 ? `${x.name}: ${x.tagline}` : `${x.name} by Corverxis | NexgenAI Search`; describe(`${x.tagline}. ${x.description}`);
   show(html`<main class="wrap" style="padding-top:28px"><div class="cols"><div><h1 class="big">${x.name}</h1><p style="font-size:21px;color:var(--ink);margin:18px 0 18px;max-width:40ch">${x.tagline}</p><p style="max-width:62ch">${x.description}</p><ul class="feat">${x.features.map((f) => html`<li>${f}</li>`)}</ul>
     ${x.url && html`<a class="btn go" href="${x.url}" target="_blank" rel="noopener">Open ${x.name}</a>`}${x.plans.length ? html`<section style="margin-top:44px"><h2 style="margin-bottom:14px">Plans</h2><div class="plans">${x.plans.map((l) => html`<div class="plan ${l.popular ? 'pop' : ''}">${l.name}<span class="wide num">${l.amount_cents ? money(l.amount_cents) : 'Free'}</span><span class="mute small">${l.amount_cents ? l.interval === 'month' ? 'a month' : 'one time' : ''}${l.popular ? '. Most popular' : ''}</span></div>`)}</div></section>` : ''}</div>
     <aside class="box"><h2>Ask about ${x.name}</h2><p class="mute small">${x.plans.length ? 'Questions, a demo, or a quote for your team.' : 'Tell us about your setup and we\'ll send a quote.'}</p>${leadForm({ product: slug, ad: p.get('ad') })}</aside></div></main>`);
 }
-export async function article(id) { const a = await get(`/public/articles/${id}`); title(a.title); show(html`<main class="article"><h1>${a.title}</h1><p class="mute small" style="margin:10px 0 24px">${date(a.created_at)}</p><div class="pre">${a.body}</div>${a.slug && html`<p style="margin-top:32px"><a class="btn go" href="/p/${a.slug}">See ${a.product}</a></p>`}</main>`); }
+export async function article(id) { const a = await get(`/public/articles/${id}`); title(a.title); describe(a.body); show(html`<main class="article"><h1>${a.title}</h1><p class="mute small" style="margin:10px 0 24px">${date(a.created_at)}</p><div class="pre">${a.body}</div>${a.slug && html`<p style="margin-top:32px"><a class="btn go" href="/p/${a.slug}">See ${a.product}</a></p>`}</main>`); }
 
 const lines = (x) => html`<div class="tw"><table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>${x.items.map((i) => html`<tr><td>${i.description}</td><td class="r num">${i.qty}</td><td class="r num">${money(i.qty * i.unit_cents, x.currency)}</td></tr>`)}</tbody></table></div>`;
 export async function quote(tok) {
@@ -89,4 +90,4 @@ export function unsubscribe(p) { title('Unsubscribe'); show(html`<main class="pa
 acts.unsub = async (f) => { await post(`/public/unsubscribe?e=${encodeURIComponent(f.dataset.e)}&t=${encodeURIComponent(f.dataset.t)}`); f.outerHTML = html`<p role="status"><b>Done.</b> You're unsubscribed.</p>`; };
 export function login() { title('Sign in'); show(html`<main class="paper" style="max-width:420px"><div class="box"><h1 style="margin-bottom:18px">Sign in</h1><form class="form" data-do="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="go">Sign in</button></form></div></main>`); }
 acts.login = async (f) => { const r = await api('POST', '/auth/login', values(f)); setToken(r.token); go('/app'); };
-export function lost(m) { title('Not found'); show(html`<main class="paper"><div class="box"><h1>${m === 'Not found.' ? 'This page does not exist' : 'This page could not load'}</h1><p style="margin:12px 0 18px">${m === 'Not found.' ? 'The link may be old or incomplete.' : m}</p><a class="btn" href="/">Go to search</a></div></main>`); }
+export function lost(m) { title('Not found'); document.head.querySelector('meta[name=robots]')?.setAttribute('content', 'noindex,follow'); document.head.querySelector('link[rel=canonical]')?.remove(); show(html`<main class="paper"><div class="box"><h1>${m === 'Not found.' ? 'This page does not exist' : 'This page could not load'}</h1><p style="margin:12px 0 18px">${m === 'Not found.' ? 'The link may be old or incomplete.' : m}</p><a class="btn" href="/">Go to search</a></div></main>`); }

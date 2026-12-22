@@ -26,6 +26,9 @@ services:
       - { key: EMAIL_REPLY_TO, sync: false }
       - { key: STRIPE_SECRET_KEY, sync: false }
       - { key: STRIPE_WEBHOOK_SECRET, sync: false }
+      - { key: SITE_DEPLOY_HOOK, sync: false }        # deploy hook of nexgenai-search: rebuilds its search pages after product changes
+      - { key: GOOGLE_SITE_VERIFICATION, sync: false } # optional: code from Google Search Console
+      - { key: BING_SITE_VERIFICATION, sync: false }   # optional: code from Bing Webmaster Tools
       - { key: DAILY_WEB_SEARCHES, value: 500 }       # spending limits
       - { key: DAILY_AI_CALLS, value: 1000 }
 
@@ -44,6 +47,11 @@ services:
       - { path: /*, name: X-Frame-Options, value: DENY }
       - { path: /*, name: X-Content-Type-Options, value: nosniff }
       - { path: /*, name: Referrer-Policy, value: strict-origin-when-cross-origin }
+      - { path: /app/*, name: X-Robots-Tag, value: noindex }
+      - { path: /quote/*, name: X-Robots-Tag, value: noindex }
+      - { path: /pay/*, name: X-Robots-Tag, value: noindex }
+      - { path: /login, name: X-Robots-Tag, value: noindex }
+      - { path: /unsubscribe, name: X-Robots-Tag, value: noindex }
 
 databases:
   - name: nexgenai-search-db

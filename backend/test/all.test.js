@@ -157,3 +157,17 @@ test('agent builder and scheduler', async () => {
   for (const p of ['/api/overview', '/api/agents', '/api/messages', '/api/quotes', '/api/invoices', '/api/ads', '/api/content', '/api/products', '/api/index', '/api/settings', '/api/users', '/api/public/products']) assert.equal((await call('GET', p)).status, 200, p);
   assert.equal((await skill('content')).status, 'needs setup');
 });
+test('search engines get real pages, a sitemap and robots rules', async () => {
+  const seo = await import('../src/seo.js'); const { inject } = await import('../../frontend/inject.mjs');
+  const pr = await seo.page('/p/nexgen-legal'); assert.equal(pr.status, 200);
+  assert.match(pr.head, /<title>NexGen Legal: /); assert.match(pr.head, /rel="canonical" href="https:\/\/search\.test\/p\/nexgen-legal"/); assert.match(pr.head, /og:image" content="https:\/\/search\.test\/og\.png"/); assert.match(pr.body, /<h1[^>]*>NexGen Legal<\/h1>/);
+  const data = JSON.parse(pr.head.match(/ld\+json">(.*?)<\/script>/)[1]); const app = data['@graph'].find((x) => x['@type'] === 'SoftwareApplication'); assert.equal(app.offers[0].price, '49.00');
+  assert.equal((await seo.page('/p/nope')).status, 404); assert.match((await seo.page('/pay/abc')).head, /noindex/); assert.match((await seo.page('/search')).head, /noindex,follow/);
+  const home = await seo.page('/'); assert.ok(home.boot.products.length > 5); assert.match(home.body, /href="\/p\/nexgen-study"/);
+  await q("UPDATE products SET tagline='</script><script>alert(1)</script>' WHERE slug='nexgen-chat'"); const bad = await seo.page('/p/nexgen-chat'); assert.ok(!bad.head.includes('<script>alert') && !bad.body.includes('<script>alert'));
+  const page = inject('<head><title>x</title><meta name="description" content="y"></head><div id="root"></div><script src="/config.js"></script>', bad); assert.equal((page.match(/<title>/g) || []).length, 1); assert.ok(!page.includes('<script>alert'));
+  const art = (await call('POST', '/api/content', { title: 'Reading a balance sheet', body: 'Assets on the left.' })).data; await call('PUT', `/api/content/${art.id}`, { ...art, status: 'published' });
+  const sm = await (await realFetch(`${base}/sitemap.xml`)).text(); assert.match(sm, /<loc>https:\/\/search\.test\/p\/nexgen-legal<\/loc>/); assert.match(sm, new RegExp(`/a/${art.id}<`));
+  assert.match(await (await realFetch(`${base}/robots.txt`)).text(), /Disallow: \/$/m, 'a second address is not indexed');
+  const all = (await call('GET', '/api/public/seo', null, false)).data; assert.ok(all.pages.some((x) => x.path === `/a/${art.id}`)); assert.match(all.robots, /Sitemap: https:\/\/search\.test\/sitemap\.xml/);
+});

@@ -57,4 +57,13 @@ export function overlay(v) { last = document.activeElement; layer.innerHTML = v;
 export const money = (c, cur = 'usd') => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, ...(c % 100 === 0 && { maximumFractionDigits: 0 }) }).format(c / 100);
 export const date = (d) => d ? new Date(/^\d{4}-\d\d-\d\d$/.test(d) ? `${d}T12:00:00` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 export const ago = (d) => { if (!d) return 'never'; const s = (Date.now() - new Date(d)) / 1000; const f = (n, w) => `${n} ${w}${n === 1 ? '' : 's'} ago`; return s < 60 ? 'just now' : s < 3600 ? f(Math.floor(s / 60), 'minute') : s < 86400 ? f(Math.floor(s / 3600), 'hour') : f(Math.floor(s / 86400), 'day'); };
-export const title = (t) => { document.title = t ? `${t} | NexgenAI Search` : 'NexgenAI Search'; };
+export const title = (t) => { document.title = t ? `${t} | NexgenAI Search` : 'NexgenAI Search: find the Nexgen AI product for the job'; };
+// Keeps the description, canonical address and robots rule right as people move between pages.
+const tag = (sel, make) => document.head.querySelector(sel) || document.head.appendChild(Object.assign(document.createElement(make[0]), make[1]));
+export function describe(d) { tag('meta[name=description]', ['meta', { name: 'description' }]).content = String(d || 'Search every Nexgen and Corverxis product, compare plans and get in touch.').replace(/\s+/g, ' ').slice(0, 158); }
+export function seoRoute() {
+  const p = location.pathname, open = p === '/' || /^\/(p|a)\//.test(p);
+  tag('meta[name=robots]', ['meta', { name: 'robots' }]).content = open ? 'index,follow' : p === '/search' ? 'noindex,follow' : 'noindex,nofollow';
+  const c = document.head.querySelector('link[rel=canonical]'); if (open) tag('link[rel=canonical]', ['link', { rel: 'canonical' }]).href = location.origin + p; else c?.remove();
+}
+export const boot = (() => { const e = document.getElementById('boot'); let v = null; try { v = e && JSON.parse(e.textContent); } catch { /* ignore */ } e?.remove(); return v; })();

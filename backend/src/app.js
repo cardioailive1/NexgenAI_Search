@@ -12,6 +12,9 @@ import { saveLead, qualify, receiveReply, isEmail } from './leads.js';
 import { checkUnsub, suppress } from './messages.js';
 import { stripe, createQuote, sendQuote, createInvoice, acceptQuote, startCheckout, settleSession, markPaid } from './billing.js';
 import { SKILLS, runNow, planAgent } from './agents.js';
+import * as seo from './seo.js';
+import { inject } from '../../frontend/inject.mjs';
+import { readFileSync } from 'node:fs';
 
 const bad = (m, code = 400) => Object.assign(new Error(m), { expose: true, code });
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((v) => { if (v !== undefined && !res.headersSent) res.json(v); }).catch(next);
@@ -42,6 +45,10 @@ export function createApp() {
   });
   app.use(express.json({ limit: '2mb' })); app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
+  // Search engines: one main address (APP_URL). Any other address of the same site asks not to be indexed.
+  const main = (req) => { try { return !process.env.APP_URL || new URL(cfg.appUrl).host === req.headers.host; } catch { return true; } };
+  app.get('/robots.txt', (req, res) => res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(seo.robots(main(req))));
+  app.get('/sitemap.xml', h(async (req, res) => { res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(await seo.sitemap()); }));
   app.get('/healthz', h(async () => { await one('SELECT 1'); return { ok: true }; }));
 
   // ── Public: search ─────────────────────────────────────────────────
@@ -49,6 +56,7 @@ export function createApp() {
   pub.get('/products', h(() => q('SELECT slug,name,tagline,keywords,plans FROM products WHERE active ORDER BY sort, id')));
   pub.get('/products/:slug', h(async (req) => found(await one('SELECT slug,name,tagline,description,features,url,plans FROM products WHERE slug=$1 AND active', [req.params.slug]))));
   pub.get('/articles/:id', h(async (req) => found(await one("SELECT c.id,c.title,c.body,c.created_at,p.name product,p.slug FROM content c LEFT JOIN products p ON p.id=c.product_id WHERE c.id=$1 AND c.status='published'", [id(req)]))));
+  pub.get('/seo', limit(30), h(() => seo.all()));
   pub.get('/search', limit(60), h((req) => search(req.query.q, { page: Math.min(20, Math.max(1, parseInt(req.query.page) || 1)) })));
   pub.get('/suggest', limit(240), h((req) => suggest(req.query.q)));
   pub.get('/web', limit(12), h(async (req) => {
@@ -231,8 +239,8 @@ export function createApp() {
   // ── Content ────────────────────────────────────────────────────────
   api.get('/content', h(() => q('SELECT c.*, p.name product, a.name agent FROM content c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id ORDER BY c.id DESC LIMIT 200')));
   api.post('/content', h((req) => { if (!str(req.body.title, 200)) throw bad('Add a title.'); return one('INSERT INTO content (product_id,title,body) VALUES ($1,$2,$3) RETURNING *', [Number(req.body.product_id) || null, str(req.body.title, 200), str(req.body.body, 60000)]); }));
-  api.put('/content/:id', h(async (req) => { const c = found(await one('UPDATE content SET title=$2, body=$3, status=$4 WHERE id=$1 RETURNING *', [id(req), str(req.body.title, 200), str(req.body.body, 60000), req.body.status === 'published' ? 'published' : 'draft'])); await indexArticle(c); return c; }));
-  api.delete('/content/:id', h(async (req) => { await q('DELETE FROM documents WHERE url=$1', [`/a/${id(req)}`]); await q('DELETE FROM content WHERE id=$1', [id(req)]); return {}; }));
+  api.put('/content/:id', h(async (req) => { const c = found(await one('UPDATE content SET title=$2, body=$3, status=$4 WHERE id=$1 RETURNING *', [id(req), str(req.body.title, 200), str(req.body.body, 60000), req.body.status === 'published' ? 'published' : 'draft'])); await indexArticle(c); seo.changed(); return c; }));
+  api.delete('/content/:id', h(async (req) => { await q('DELETE FROM documents WHERE url=$1', [`/a/${id(req)}`]); await q('DELETE FROM content WHERE id=$1', [id(req)]); seo.changed(); return {}; }));
 
   // ── Products and search index ──────────────────────────────────────
   api.get('/products', h(() => q('SELECT * FROM products ORDER BY sort, id')));
@@ -241,14 +249,14 @@ export function createApp() {
     const plans = (Array.isArray(b.plans) ? b.plans : []).slice(0, 10).map((p) => ({ name: str(p.name, 60), amount_cents: Math.max(0, Math.round(Number(p.amount_cents)) || 0), interval: p.interval === 'once' ? 'once' : 'month', ...(p.popular && { popular: true }) })).filter((p) => p.name);
     return [str(b.name, 100), str(b.tagline, 200), str(b.description, 3000), JSON.stringify((Array.isArray(b.features) ? b.features : []).map((f) => str(f, 200)).filter(Boolean).slice(0, 20)), str(b.keywords, 1000), str(b.ideal_customer, 1000), url(b.url), JSON.stringify(plans), b.active !== false, Number(b.sort) || 100];
   };
-  const afterProduct = async (p) => { if (p.url) await q('INSERT INTO sources (url,product_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [p.url, p.id]); await indexProducts(); await refreshTerms(); return p; };
+  const afterProduct = async (p) => { if (p.url) await q('INSERT INTO sources (url,product_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [p.url, p.id]); await indexProducts(); await refreshTerms(); seo.changed(); return p; };
   api.post('/products', requireAdmin, h(async (req) => {
     const v = productVals(req.body); const slug = v[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const p = await one('INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,active,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING *', [slug || `product-${Date.now()}`, ...v]);
     if (!p) throw bad('A product with that name already exists.'); return afterProduct(p);
   }));
   api.put('/products/:id', requireAdmin, h(async (req) => afterProduct(found(await one('UPDATE products SET name=$2,tagline=$3,description=$4,features=$5,keywords=$6,ideal_customer=$7,url=$8,plans=$9,active=$10,sort=$11 WHERE id=$1 RETURNING *', [id(req), ...productVals(req.body)])))));
-  api.delete('/products/:id', requireAdmin, h(async (req) => { await q('DELETE FROM products WHERE id=$1', [id(req)]); return {}; }));
+  api.delete('/products/:id', requireAdmin, h(async (req) => { await q('DELETE FROM products WHERE id=$1', [id(req)]); await indexProducts(); seo.changed(); return {}; }));
   api.get('/index', h(async () => ({
     sources: await q('SELECT s.*, p.name product FROM sources s LEFT JOIN products p ON p.id=s.product_id ORDER BY s.id'), documents: (await one('SELECT count(*)::int n FROM documents')).n,
     top: await q("SELECT q, count(*)::int n, max(results) results, round(100.0*count(*) FILTER (WHERE clicked)/count(*))::int click_rate FROM search_log WHERE created_at>now()-interval '30 days' GROUP BY q ORDER BY n DESC LIMIT 15"),
@@ -282,7 +290,12 @@ export function createApp() {
   if (existsSync(dist)) {
     app.get('/config.js', (req, res) => res.type('js').send('window.API_URL="";'));
     app.use(express.static(dist, { index: false }));
-    app.get('*', (req, res) => res.sendFile('index.html', { root: dist }));
+    const template = readFileSync(`${dist}/index.html`, 'utf8');
+    app.get('*', h(async (req, res) => {
+      const p = await seo.page(req.path);
+      if (!main(req) || seo.PRIVATE.test(req.path)) res.set('X-Robots-Tag', 'noindex');
+      res.status(p.status).type('html').set('Cache-Control', 'no-cache').send(inject(template, p));
+    }));
   }
   app.use((e, req, res, next) => { // eslint-disable-line no-unused-vars
     if (e.expose) return res.status(e.code || e.status || 400).json({ error: e.type ? 'The request could not be read.' : e.message });

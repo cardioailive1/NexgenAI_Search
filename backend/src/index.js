@@ -11,5 +11,6 @@ await migrate(); await loadSecret(); await seed(); await ensureAdmin(); await in
 const s = status();
 console.log(`[setup] AI: ${s.ai || 'off (templates only)'} | web search: ${s.web ? 'on' : 'off'} | email: ${s.email ? 'on' : 'off'} | card payments: ${s.stripe ? (s.stripeWebhook ? 'on' : 'on, webhook missing') : 'off'}`);
 if (cfg.runScheduler) startScheduler();
+if ((await import('./seo.js')).changed(120_000)) console.log('[seo] the site will rebuild in two minutes with the latest products');
 const server = createApp().listen(cfg.port, () => console.log(`NexgenAI Search API on :${cfg.port}, public address ${cfg.appUrl}`));
 process.on('SIGTERM', () => server.close(() => pool.end().then(() => process.exit(0))));

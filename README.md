@@ -39,6 +39,15 @@ Google Ads lead forms, Zapier and email replies connect through the addresses in
 
 Rules for unsolicited business email differ by country. Check the ones for the places you sell to before approving cold email.
 
+## Get found on Google and Bing
+
+Every public page reaches search engines and link previews with its own title, description, social image and structured data (company, products with prices, articles). `/sitemap.xml` and `/robots.txt` are made for you, and the dashboard, quotes and invoices are kept out of search.
+
+1. Set `APP_URL` on **nexgenai-search-api** to your site's address. Titles, sitemaps and share links use it.
+2. On **nexgenai-search**, open **Settings > Deploy Hook**, copy the address, and save it as `SITE_DEPLOY_HOOK` on **nexgenai-search-api**. The site then rebuilds its pages a couple of minutes after you change a product or publish an article.
+3. Add the site to [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters). Choose the HTML tag check, put the code in `GOOGLE_SITE_VERIFICATION` or `BING_SITE_VERIFICATION`, wait for the redeploy, then verify and submit `<your site>/sitemap.xml`.
+4. Link to the site from corverxis.com and each product site. Links from sites you already own are the quickest way to get it noticed.
+
 ## Let the search engine read your own sites
 
 `nexgenlegal.org` and `www.nexgensense.com` turn away automated readers in their `robots.txt`. To have their pages in search, add this there:

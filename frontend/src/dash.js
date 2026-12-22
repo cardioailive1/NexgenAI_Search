@@ -27,7 +27,7 @@ export async function dash(name, p) {
 const again = () => dash(location.pathname.split('/')[2] || '', new URLSearchParams(location.search));
 acts.logout = async () => { await post('/auth/logout').catch(() => {}); setToken(null); me = null; go('/'); };
 
-const NEEDS = () => [[!setup.email, 'Email is off, so approved messages wait in the queue', 'RESEND_API_KEY and EMAIL_FROM'], [!setup.stripe, 'Card payments are off', 'STRIPE_SECRET_KEY'], [setup.stripe && !setup.stripeWebhook, 'Stripe cannot confirm payments instantly', 'STRIPE_WEBHOOK_SECRET'], [!setup.web, 'Web search is off, so Scout cannot find companies', 'BRAVE_SEARCH_API_KEY'], [!setup.ai, 'AI writing is off; agents use plain templates', 'NEXGEN_BASE_URL and NEXGEN_API_KEY']].filter((x) => x[0]);
+const NEEDS = () => [[!setup.appUrl, 'Search engines and email links use the API address, not your site', 'APP_URL'], [!setup.email, 'Email is off, so approved messages wait in the queue', 'RESEND_API_KEY and EMAIL_FROM'], [!setup.stripe, 'Card payments are off', 'STRIPE_SECRET_KEY'], [setup.stripe && !setup.stripeWebhook, 'Stripe cannot confirm payments instantly', 'STRIPE_WEBHOOK_SECRET'], [!setup.web, 'Web search is off, so Scout cannot find companies', 'BRAVE_SEARCH_API_KEY'], [!setup.ai, 'AI writing is off; agents use plain templates', 'NEXGEN_BASE_URL and NEXGEN_API_KEY']].filter((x) => x[0]);
 const V = {
   async ''() {
     const o = await get('/overview'); const need = NEEDS(); const m = (c) => money(c, o.currency); const top = Math.max(1, ...STAGES.slice(0, 6).map((k) => o.stages[k] || 0)); const peak = Math.max(1, ...o.daily.map((d) => d.n)); const day = (d) => date(d).replace(/, \d+$/, '');
