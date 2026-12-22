@@ -42,6 +42,9 @@ services:
       - key: API_HOST
         fromService: { type: web, name: nexgenai-search-api, envVarKey: RENDER_EXTERNAL_HOSTNAME }
     routes:
+      # Product and article pages are ready-made files; send those addresses to them before the catch-all.
+      - { type: rewrite, source: /p/:slug, destination: /p/:slug/index.html }
+      - { type: rewrite, source: /a/:id, destination: /a/:id/index.html }
       - { type: rewrite, source: /*, destination: /index.html }
     headers:
       - { path: /*, name: X-Frame-Options, value: DENY }
