@@ -88,8 +88,10 @@ export function parse(html, base) {
   const siteName = $('meta[property="og:site_name"]').attr('content')?.trim() || '';
   $('script,style,noscript,svg,template,iframe').remove();
   $('p,li,h1,h2,h3,h4,h5,td,div,br,section').append(' ');
+  $('br').replaceWith('\n'); $('p,div,li,h1,h2,h3,h4,h5,h6,td,th,dd,dt,figcaption,section,article,span,strong,b,a').append('\n'); // keep blocks apart
+  const lines = $('body').text().split(/\n+/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 4000);
   const body = $('body').text().replace(/\s+/g, ' ').trim();
-  return { title: title.slice(0, 200), siteName: siteName.slice(0, 120), description: meta('description').slice(0, 400), body: body.slice(0, 60_000), links, mailtos, noindex };
+  return { title: title.slice(0, 200), siteName: siteName.slice(0, 120), description: meta('description').slice(0, 400), body: body.slice(0, 60_000), lines, links, mailtos, noindex };
 }
 export async function readPage(url) {
   if (!await allowed(url)) throw new Error('blocked by the site\'s robots.txt');

@@ -288,7 +288,11 @@ export function createApp() {
     for (const k of ['company_name', 'company_address', 'sender_name', 'bank_instructions']) if (k in b) out[k] = str(b[k], 1000);
     num('qualify_threshold', 1, 100); num('daily_email_cap', 1, 500); num('payment_terms_days', 0, 120); num('escalate_after_days', 1, 365);
     if (b.currency) { if (!/^(usd|eur|gbp|cad|aud|ghs|ngn|zar)$/.test(b.currency)) throw bad('Unsupported currency.'); out.currency = b.currency; }
-    if (Array.isArray(b.reminder_days)) out.reminder_days = [...new Set(b.reminder_days.map(Number).filter((n) => Number.isInteger(n) && n >= -30 && n <= 180))].slice(0, 12);
+    if ('buyer_roles' in b) { const r = (Array.isArray(b.buyer_roles) ? b.buyer_roles : String(b.buyer_roles).split(',')).map((x) => str(x, 40)).filter(Boolean); if (!r.length) throw bad('Name at least one buyer role, for example CEO.'); out.buyer_roles = [...new Set(r)].slice(0, 12); }
+    if (Array.isArray(b.reminder_days)) {
+      const d = b.reminder_days.map(Number); if (!d.length || d.some((n) => !Number.isInteger(n) || n < -30 || n > 180)) throw bad('Reminder days must be whole numbers from -30 to 180, separated by commas, for example -3, 0, 3, 7, 14, 21.');
+      out.reminder_days = [...new Set(d)].sort((x, y) => x - y).slice(0, 12);
+    }
     return saveSettings(out);
   }));
   api.get('/hooks-info', requireAdmin, h(() => ({ key: cfg.webhookKey, base: cfg.appUrl })));

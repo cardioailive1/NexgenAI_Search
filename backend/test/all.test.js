@@ -32,8 +32,9 @@ before(async () => {
   site = http.createServer((req, res) => {
     if (req.url === '/robots.txt') { res.setHeader('content-type', 'text/plain'); return res.end('User-agent: *\nDisallow: /private'); }
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/our-team') return res.end('<title>Our team</title><h2>Leadership</h2><div><h3>Jane Doe</h3><p>Chief Financial Officer</p><a href="mailto:jane.doe@harborlaw.test">Email Jane</a></div><div><h3>Sam Okafor</h3><p>Managing Partner</p></div><div><h3>Lee Wong</h3><p>Paralegal</p></div>');
     if (req.url === '/contact') return res.end('<title>Contact</title><p>Write to jane.doe@harborlaw.test or <a href="mailto:info@harborlaw.test">info</a></p>');
-    res.end('<title>Harbor Law | Attorneys</title><meta name="description" content="A law firm"><p>We are a law firm of solo attorneys and corporate legal departments, serving government agencies in the region.</p><a href="/contact">Contact</a><a href="/private/x">x</a>');
+    res.end('<title>Harbor Law | Attorneys</title><meta name="description" content="A law firm"><p>We are a law firm of solo attorneys and corporate legal departments, serving government agencies in the region.</p><a href="/contact">Contact</a><a href="/our-team">Our team</a><a href="/private/x">x</a>');
   }).listen(0);
   token = (await call('POST', '/api/auth/login', { email: 'BOSS@corverxis.test', password: 'correct-horse-battery' })).data.token;
 });
@@ -113,11 +114,14 @@ test('collections: each reminder once, stops when paid, escalates', async () => 
   assert.equal((await one('SELECT done FROM tasks WHERE key=$1', [`overdue-${b}`])).done, true); assert.equal((await call('POST', `/api/invoices/${a}/paid`, {})).status, 404);
   assert.equal((await call('POST', '/api/invoices', { bill_to_name: 'x', bill_to_email: 'x@x.co', items: [{ description: 'x', qty: 1.5, unit_cents: 100 }] })).status, 400);
 });
-test('scout reads real pages, keeps shared inboxes only, and cold email always waits for approval', async () => {
+test('scout finds the buyer on the company\'s own team page, never guesses addresses, and cold email always waits for approval', async () => {
   const legal = await one("SELECT id FROM products WHERE slug='nexgen-legal'"); const port = site.address().port;
   web = [{ title: 'Harbor', url: `http://harborlaw.test:${port}/`, description: '' }, { title: 'FB', url: 'https://www.facebook.com/x', description: '' }];
   await q("UPDATE agents SET product_id=$1, autonomy='auto', config='{\"queries\":[\"law firms\"]}' WHERE skill='scout'", [legal.id]); await q("UPDATE agents SET autonomy='auto' WHERE skill='outreach'");
-  const r = await skill('scout'); const l = await one("SELECT * FROM leads WHERE source='scout'"); assert.ok(l, JSON.stringify(r)); assert.equal(l.email, 'info@harborlaw.test'); assert.equal(l.consent, false);
+  const r = await skill('scout'); const l = await one("SELECT * FROM leads WHERE source='scout'"); assert.ok(l, JSON.stringify(r)); assert.equal(l.consent, false);
+  assert.equal(l.name, 'Sam Okafor', 'the top role on your list wins: a managing partner counts as CEO'); assert.equal(l.title, 'Managing Partner');
+  assert.equal(l.email, 'info@harborlaw.test', 'no published address of his own, so the shared inbox; never a guess'); assert.match(l.notes, /Jane Doe \(Chief Financial Officer\)/); assert.doesNotMatch(l.notes, /Lee Wong/);
+  const scored = await (await import('../src/leads.js')).qualify(l); assert.ok(scored.score_reasons.some((x) => x.why === 'A buyer you target: CEO'));
   await skill('scout'); assert.equal((await q("SELECT 1 FROM leads WHERE source='scout'")).length, 1);
   await q("UPDATE leads SET stage='qualified' WHERE id=$1", [l.id]); await skill('outreach'); assert.equal((await one("SELECT status FROM messages WHERE lead_id=$1", [l.id])).status, 'draft');
 });
@@ -144,7 +148,7 @@ test('ads: drafted by the agent, shown when active, clicks counted, leads attrib
   await call('POST', '/api/public/leads', { name: 'Z', email: 'z@zlaw.com', ad: ad.id, product: 'nexgen-legal' }, false); assert.equal((await one("SELECT source FROM leads WHERE email='z@zlaw.com'")).source, 'ad');
 });
 test('indexer crawls a site within robots rules; articles become searchable', async () => {
-  await q('DELETE FROM sources'); await call('POST', '/api/sources', { url: `http://localhost:${site.address().port}/`, max_pages: 5 }); const r = await skill('index'); assert.match(r.summary, /2 pages/); assert.ok(!(await q("SELECT url FROM documents WHERE url LIKE '%private%'")).length);
+  await q('DELETE FROM sources'); await call('POST', '/api/sources', { url: `http://localhost:${site.address().port}/`, max_pages: 5 }); const r = await skill('index'); assert.match(r.summary, /3 pages/); assert.ok(!(await q("SELECT url FROM documents WHERE url LIKE '%private%'")).length);
   assert.ok((await S.search('harbor attorneys')).results.some((x) => /Harbor/.test(x.title)));
   const c = (await call('POST', '/api/content', { title: 'Choosing a quilting platform', body: 'Quilting needs patience and thread.' })).data; assert.equal((await S.search('quilting')).total, 0);
   await call('PUT', `/api/content/${c.id}`, { ...c, status: 'published' }); assert.equal((await S.search('quilting')).total, 1); assert.equal((await call('GET', `/api/public/articles/${c.id}`, null, false)).status, 200);
@@ -199,4 +203,21 @@ test('pipeline: deal values, stage probabilities, weighted forecast, history and
   x = (await call('GET', `/api/pipeline?product=${p.id}`)).data;
   assert.equal(x.deals.find((d) => d.id === a).weighted, 60000, 'new stage probabilities apply at once'); assert.equal(x.stale[0].id, a);
   assert.ok((await call('GET', '/api/overview')).data.weighted >= 435000);
+});
+
+test('buyer roles: titles, priorities and published emails', async () => {
+  const B = await import('../src/buyers.js');
+  const people = B.peopleIn('Meet our team Jane Doe Chief Financial Officer Tom K. Brown Director of Operations Mary Ann Smith, Practice Administrator Kwame Asante | CEO Lee Wong Paralegal');
+  assert.deepEqual(people.map((p) => p.name), ['Jane Doe', 'Tom K. Brown', 'Mary Ann Smith', 'Kwame Asante']);
+  assert.equal(B.chooseBuyer(people, B.rolePatterns(['CFO', 'CEO'])).buyer.name, 'Jane Doe');
+  assert.equal(B.chooseBuyer(people, B.rolePatterns(['Administrator'])).buyer.name, 'Mary Ann Smith');
+  assert.equal(B.chooseBuyer(people, B.rolePatterns(['Dean'])).buyer, null);
+  assert.equal(B.emailFor({ name: 'Jane Doe' }, ['info@x.com', 'jdoe@x.com', 'jane.doe@x.com', 'jane@other.com'], 'x.com'), 'jane.doe@x.com');
+  assert.equal(B.emailFor({ name: 'Kwame Asante' }, ['info@x.com'], 'x.com'), null, 'never guessed');
+  assert.equal((await call('PUT', '/api/settings', { buyer_roles: '' })).status, 400);
+  assert.deepEqual((await call('PUT', '/api/settings', { buyer_roles: 'CFO, Director, CFO' })).data.buyer_roles, ['CFO', 'Director']);
+  await call('PUT', '/api/settings', { buyer_roles: ['CEO', 'CFO', 'Director', 'Administrator'] });
+  assert.equal((await call('PUT', '/api/settings', { reminder_days: [] })).status, 400, 'saving settings never empties the reminder schedule');
+  assert.equal((await call('PUT', '/api/settings', { reminder_days: [-30371421] })).status, 400);
+  assert.deepEqual((await call('PUT', '/api/settings', { reminder_days: [7, -3, 0, 3, 14, 21] })).data.reminder_days, [-3, 0, 3, 7, 14, 21]);
 });

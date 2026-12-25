@@ -1,6 +1,7 @@
 import { q, one, log, settings } from './db.js';
 import { askJson, UNTRUSTED, data } from './llm.js';
 import { suppress } from './messages.js';
+import { rolePatterns, roleOf, DEFAULT_ROLES } from './buyers.js';
 
 const FREE = /@(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|icloud|me|aol|proton|protonmail|gmx|mail|zoho)\./i;
 const DISPOSABLE = /@(mailinator|guerrillamail|10minutemail|tempmail|temp-mail|yopmail|trashmail|sharklasers|dispostable)\./i;
@@ -30,7 +31,7 @@ export async function saveLead(x) {
   return l || null;
 }
 
-export function baseScore(l, { inbound = 0, quoteViewed = false } = {}) {
+export function baseScore(l, { inbound = 0, quoteViewed = false, roles = DEFAULT_ROLES } = {}) {
   const r = []; const add = (pts, why) => { if (pts) r.push({ pts, why }); };
   if (l.email && DISPOSABLE.test(l.email)) return { score: 0, reasons: [{ pts: 0, why: 'Throwaway email address' }] };
   add({ form: 25, ad: 25, google_ads: 25, webhook: 20 }[l.source] || (l.consent ? 20 : 0), 'Contacted us first');
@@ -40,7 +41,10 @@ export function baseScore(l, { inbound = 0, quoteViewed = false } = {}) {
   if (l.email && !FREE.test(l.email)) add(15, 'Business email');
   if (l.company) add(10, 'Company known');
   if (l.phone) add(5, 'Phone known');
-  if (/\b(ceo|cto|cfo|coo|founder|owner|partner|president|director|head|vp|chief|dean|principal|manager)\b/i.test(l.title)) add(10, 'Decision maker');
+  const pats = rolePatterns(roles); const ri = roleOf(l.title, pats);
+  if (ri >= 0) add(20, `A buyer you target: ${pats[ri].role}`);
+  else if (/\b(ceo|cto|cfo|coo|founder|owner|partner|president|director|head|vp|chief|dean|principal|manager|administrator)\b/i.test(l.title)) add(10, 'Decision maker');
+  if (ri >= 0 && l.email && l.name && !/^(info|contact|hello|sales|office|admin|enquiries|inquiries|team|support|mail|reception|general)@/i.test(l.email)) add(5, 'Their own published email');
   if (l.product_id) add(10, 'Interested in a specific product');
   if (inbound) add(20, 'Replied to us');
   if (quoteViewed) add(10, 'Opened a quote');
@@ -48,10 +52,10 @@ export function baseScore(l, { inbound = 0, quoteViewed = false } = {}) {
 }
 
 export async function qualify(l) {
-  const { threshold } = { threshold: (await settings()).qualify_threshold };
+  const st = await settings(); const threshold = st.qualify_threshold;
   const e = await one(`SELECT (SELECT count(*)::int FROM messages WHERE lead_id=$1 AND direction='in') inbound,
     EXISTS (SELECT 1 FROM quotes WHERE lead_id=$1 AND viewed_at IS NOT NULL) viewed`, [l.id]);
-  let { score, reasons } = baseScore(l, { inbound: e.inbound, quoteViewed: e.viewed });
+  let { score, reasons } = baseScore(l, { inbound: e.inbound, quoteViewed: e.viewed, roles: st.buyer_roles });
   if (score > 0 && l.message) {
     const p = l.product_id && await one('SELECT name, ideal_customer FROM products WHERE id=$1', [l.product_id]);
     const j = await askJson({ maxTokens: 200, system: `You review sales leads. ${UNTRUSTED}\nReturn {"adjust": integer from -25 to 15, "reason": "under 12 words"}. Use negative numbers for spam, job seekers, vendors selling to us, or a poor match.`,

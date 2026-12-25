@@ -39,6 +39,15 @@ Google Ads lead forms, Zapier and email replies connect through the addresses in
 
 Rules for unsolicited business email differ by country. Check the ones for the places you sell to before approving cold email.
 
+## Finding the buyer
+
+Scout looks for the people who decide on a purchase, not just the company. Set them in **Settings > Buyers to look for**, most important first (default: CEO, CFO, Director, Administrator), or per Scout agent.
+
+- Scout reads each company's own team or leadership page and picks the person whose title best matches your list. Others it finds are kept in the lead's notes.
+- It uses that person's email only when the company publishes it on its own site. Otherwise it uses the shared inbox (info@, contact@) addressed to them. It never guesses an address or takes one from other sites.
+- Qualifier adds 20 points for a role you target, and 5 more when the person's own email is published.
+- Cold emails to people who never contacted you always wait for your approval, and every email carries an unsubscribe link.
+
 ## Pipeline and forecast
 
 **Pipeline** in the dashboard shows what open deals are worth and what you can expect to win.
