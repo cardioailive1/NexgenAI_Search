@@ -1,5 +1,6 @@
 import { cfg, status } from './config.js';
-import { q, one, addTask } from './db.js';
+import { q, one, addTask, settings } from './db.js';
+import { rolePatterns, peopleIn, emailFor, teamLinks, chooseBuyer } from './buyers.js';
 import { ask, askJson, UNTRUSTED, data } from './llm.js';
 import { webSearch, crawl, indexProducts, refreshTerms, search } from './search.js';
 import { readPage } from './fetchpage.js';
@@ -17,6 +18,13 @@ const fallbackProduct = async (lead, agent) => (await productOf(lead.product_id)
 
 const NOT_COMPANIES = /(^|\.)(facebook|linkedin|instagram|twitter|x|youtube|tiktok|reddit|quora|pinterest|wikipedia|yelp|yellowpages|glassdoor|indeed|crunchbase|g2|capterra|clutch|medium|amazon|google|apple|microsoft|github|forbes|bloomberg|nytimes)\.(com|org|co|net)$|\.gov$/i;
 const ROLE = /^(info|contact|contactus|hello|sales|office|admin|enquiries|inquiries|enquiry|inquiry|business|team|support|partnerships|procurement|marketing|mail|reception|general)$/i;
+
+const aiReady = () => status().ai;
+/** When a team page isn't laid out as name-then-title, ask the AI to read it. Only names written on the page are kept. */
+async function aiPeople(text) {
+  const j = await askJson({ maxTokens: 600, system: `List the people this company names on its own team or leadership page, with each person's job title exactly as written. ${UNTRUSTED}\nReturn {"people": [{"name": "...", "title": "..."}]}. Leave out anyone without a title. Never add people who are not in the text.`, prompt: data('page', text) }).catch(() => null);
+  return (Array.isArray(j?.people) ? j.people : []).map((x) => ({ name: String(x.name || '').trim().slice(0, 80), title: String(x.title || '').trim().slice(0, 80) })).filter((x) => x.name.split(' ').length >= 2 && x.title && text.includes(x.name));
+}
 
 // ── Skills ───────────────────────────────────────────────────────────
 const run = {
@@ -36,6 +44,7 @@ const run = {
     const keys = [...new Set(`${(agent.config.icp_keywords || []).join(' ')} ${p.ideal_customer}`.toLowerCase().match(/[a-z]{4,}/g) || [])].filter((w) => !['that', 'with', 'their', 'need', 'teams', 'companies', 'company', 'small', 'large', 'from', 'they', 'such', 'other', 'people'].includes(w));
     const query = `${queries[Math.floor(runs / products.length) % queries.length]} ${place}`.trim(); note(`Searched the web for "${query}" (${p.name})`);
     const max = Math.min(20, Number(agent.config.max_per_run) || 8); let added = 0;
+    const pats = rolePatterns(agent.config.roles?.length ? agent.config.roles : (await settings()).buyer_roles);
     for (const r of await webSearch(query, 20)) {
       if (added >= max) break;
       const domain = domainOf(r.url);
@@ -48,11 +57,21 @@ const run = {
         const hits = keys.filter((k) => text.includes(k.replace(/s$/, '')));
         const fit = Math.round(25 * Math.min(1, hits.length / Math.min(5, keys.length || 1)));
         if (fit < 8) { note(`Skipped ${domain}: not a match`); continue; }
-        // Shared company inboxes only. Named people's addresses are left alone.
-        const found = [...home.mailtos, ...(contact?.mailtos || []), ...(`${home.body} ${contact?.body || ''}`.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || [])]
-          .map((e) => e.toLowerCase().replace(/\.$/, '')).find((e) => ROLE.test(e.split('@')[0]) && e.split('@')[1].endsWith(domain));
-        const l = await saveLead({ company: home.siteName || home.title.split(/\s[|–—-]\s/)[0].slice(0, 80) || domain, email: found, website: `https://${domain}`, source: 'scout', source_detail: contact?.url || home.url, product_id: p.id, consent: false, fit });
-        if (l) { added++; note(`Added ${l.company} (${domain})${found ? '' : ', no public email'}`); }
+        // The buyer: a person the company lists on its own site with a title you target.
+        const team = []; for (const u of teamLinks(home, domainOf, domain)) { const pg = await readPage(u).catch(() => null); if (pg) team.push(pg); }
+        const pages = [home, contact, ...team].filter(Boolean);
+        const emails = pages.flatMap((pg) => [...pg.mailtos, ...(pg.body.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || [])]);
+        let people = pages.flatMap((pg) => peopleIn(pg.lines || pg.body));
+        if (!people.length && team.length && aiReady()) people = await aiPeople(team.map((t) => t.body).join('\n').slice(0, 9000));
+        const { buyer, others } = chooseBuyer(people, pats);
+        const own = buyer && emailFor(buyer, emails, domain);
+        // Otherwise a shared company inbox. Addresses are never guessed.
+        const shared = emails.map((e) => e.toLowerCase().replace(/\.$/, '')).find((e) => ROLE.test(e.split('@')[0]) && e.split('@')[1].endsWith(domain));
+        const found = own || shared || null;
+        const notes = others.length ? `Other decision makers on their website: ${others.map((o) => `${o.name} (${o.title})`).join('; ')}.` : '';
+        const l = await saveLead({ company: home.siteName || home.title.split(/\s[|–—-]\s/)[0].slice(0, 80) || domain, name: buyer?.name, title: buyer?.title, email: found, website: `https://${domain}`, source: 'scout', source_detail: (buyer && team[0]?.url) || contact?.url || home.url, product_id: p.id, consent: false, fit });
+        if (l && notes) await q("UPDATE leads SET notes=CASE WHEN notes='' THEN $2 ELSE notes END WHERE id=$1", [l.id, notes]);
+        if (l) { added++; note(`Added ${l.company} (${domain})${buyer ? `: ${buyer.name}, ${buyer.title}${own ? '' : found ? ', using the shared inbox' : ''}` : ''}${found ? '' : ', no public email'}`); }
       } catch (e) { note(`Skipped ${domain}: ${e.message}`); }
     }
     return `Found ${plural(added, 'new company').replace('companys', 'companies')} for ${p.name}`;
@@ -234,7 +253,7 @@ const GUESS = [['collect', /invoice|payment|overdue|collect|paid/i, 180], ['ads'
 export async function planAgent(text) {
   const products = await q('SELECT id, slug, name FROM products WHERE active');
   const j = await askJson({ maxTokens: 500, system: `You configure a sales agent from a description. Skills: scout (find companies on the web), qualify (score leads), outreach (first email and follow-ups), closer (answer replies, quotes), collect (invoices and reminders), ads (write search ads), content (write articles), research (write reports), index (refresh the search index).
-Return {"name": "2-3 words", "skill": "...", "product": "slug or null", "instructions": "guidance in plain words", "interval_minutes": integer, "config": {}}. For scout, config is {"queries": [up to 6 web searches that find company websites], "location": "", "icp_keywords": [words found on matching sites]}.`,
+Return {"name": "2-3 words", "skill": "...", "product": "slug or null", "instructions": "guidance in plain words", "interval_minutes": integer, "config": {}}. For scout, config is {"queries": [up to 6 web searches that find company websites], "location": "", "icp_keywords": [words found on matching sites], "roles": [job titles of the buyers to find, most important first, only if the description names them]}.`,
     prompt: `Products: ${products.map((p) => `${p.slug} (${p.name})`).join(', ')}\n${data('description', text)}` });
   const g = GUESS.find(([, re]) => re.test(text)) || GUESS[7];
   const skill = SKILLS.includes(j?.skill) ? j.skill : g[0];
