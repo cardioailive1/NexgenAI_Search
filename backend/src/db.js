@@ -28,6 +28,7 @@ const DEFAULTS = {
   company_name: 'Corverxis Technologies', company_address: '', sender_name: 'The Corverxis team', currency: 'usd',
   qualify_threshold: 50, daily_email_cap: 50, payment_terms_days: 14, bank_instructions: '',
   reminder_days: [-3, 0, 3, 7, 14, 21], escalate_after_days: 30,
+  stage_probability: { new: 5, qualified: 10, contacted: 20, engaged: 40, proposal: 60 }, stale_days: 14,
 };
 export async function settings() {
   const s = { ...DEFAULTS };

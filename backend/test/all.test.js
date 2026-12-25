@@ -171,3 +171,32 @@ test('search engines get real pages, a sitemap and robots rules', async () => {
   assert.match(await (await realFetch(`${base}/robots.txt`)).text(), /Disallow: \/$/m, 'a second address is not indexed');
   const all = (await call('GET', '/api/public/seo', null, false)).data; assert.ok(all.pages.some((x) => x.path === `/a/${art.id}`)); assert.match(all.robots, /Sitemap: https:\/\/search\.test\/sitemap\.xml/);
 });
+
+test('pipeline: deal values, stage probabilities, weighted forecast, history and conversion', async () => {
+  const p = (await call('POST', '/api/products', { name: 'Pipeline Test', tagline: 'x', plans: [{ name: 'Team', amount_cents: 10000, interval: 'month', popular: true }], features: [], active: false })).data;
+  const add = async (email, stage, extra = {}) => { const l = (await call('POST', '/api/leads', { name: email.split('@')[0], email, company: email, product_id: p.id, consent: true })).data; const r = await call('PUT', `/api/leads/${l.id}`, { stage, ...extra }); assert.equal(r.status, 200, JSON.stringify(r.data)); return l.id; };
+  const next = new Date(); next.setUTCDate(1); next.setUTCMonth(next.getUTCMonth() + 1); const nextDay = next.toISOString().slice(0, 10);
+  const a = await add('a@pipe.test', 'engaged');
+  const b = await add('b@pipe.test', 'proposal', { deal: '5,000', close_on: nextDay, probability: '75' });
+  await add('c@pipe.test', 'lost', { lost_reason: 'Chose a cheaper tool' }); await add('d@pipe.test', 'won', { deal: '2000' });
+  assert.equal((await call('PUT', `/api/leads/${a}`, { deal: 'lots' })).status, 400); assert.equal((await call('PUT', `/api/leads/${a}`, { probability: 120 })).status, 400); assert.equal((await call('PUT', `/api/leads/${a}`, { close_on: '2027-13-40' })).status, 400);
+
+  let x = (await call('GET', `/api/pipeline?product=${p.id}`)).data;
+  const da = x.deals.find((d) => d.id === a), db = x.deals.find((d) => d.id === b);
+  assert.equal(da.value, 120000, 'a monthly plan counts as twelve months'); assert.equal(da.value_from, 'plan'); assert.equal(da.chance, 40); assert.equal(da.weighted, 48000);
+  assert.equal(db.value, 500000); assert.equal(db.value_from, 'set'); assert.equal(db.chance, 75, 'a chance set on the deal overrides its stage'); assert.equal(db.weighted, 375000);
+  assert.equal(x.totals.open, 620000); assert.equal(x.totals.weighted, 423000); assert.equal(x.totals.deals, 2); assert.equal(x.totals.won_month, 200000); assert.equal(x.totals.win_rate, 50);
+  assert.equal(x.forecast[1].weighted, 375000, 'counted in the month it is expected to close'); assert.equal(x.undated.deals, 1);
+  assert.deepEqual(x.conversion.find((c) => c.from === 'engaged'), { from: 'engaged', to: 'proposal', reached: 3, next: 2, rate: 67 }, 'a won deal counts as having passed every earlier stage');
+  assert.equal(x.stages.find((s) => s.stage === 'lost').deals, 1); assert.ok(!x.deals.some((d) => ['won', 'lost'].includes(d.stage)));
+  const h = await q('SELECT from_stage, to_stage FROM stage_changes WHERE lead_id=$1 ORDER BY id', [b]); assert.equal(h[0].from_stage, null); assert.equal(h.at(-1).to_stage, 'proposal');
+  assert.ok((await one('SELECT closed_at FROM leads WHERE email=$1', ['d@pipe.test'])).closed_at, 'closing a deal records when');
+
+  const lead = (await call('GET', `/api/leads/${a}`)).data; assert.equal(lead.stage_probability, 40); assert.equal(lead.estimate, 120000);
+  assert.equal((await call('PUT', '/api/pipeline/settings', { new: 5, qualified: 10, contacted: 20, engaged: 150, proposal: 60 })).status, 400);
+  assert.equal((await call('PUT', '/api/pipeline/settings', { new: 5, qualified: 10, contacted: 20, engaged: 50, proposal: 60, stale_days: 1 })).status, 200);
+  await q("UPDATE leads SET stage_at=now()-interval '3 days' WHERE id=$1", [a]);
+  x = (await call('GET', `/api/pipeline?product=${p.id}`)).data;
+  assert.equal(x.deals.find((d) => d.id === a).weighted, 60000, 'new stage probabilities apply at once'); assert.equal(x.stale[0].id, a);
+  assert.ok((await call('GET', '/api/overview')).data.weighted >= 435000);
+});

@@ -39,6 +39,25 @@ Google Ads lead forms, Zapier and email replies connect through the addresses in
 
 Rules for unsolicited business email differ by country. Check the ones for the places you sell to before approving cold email.
 
+## Pipeline and forecast
+
+**Pipeline** in the dashboard shows what open deals are worth and what you can expect to win.
+
+| Stage | Chance of winning (default) | How a lead gets there |
+|---|---|---|
+| New | 5% | It arrives from search, a form, an ad, an import or Scout |
+| Qualified | 10% | Qualifier scores it above your threshold |
+| Contacted | 20% | The first email is sent |
+| Engaged | 40% | They reply |
+| Proposal | 60% | A quote is sent |
+| Won | 100% | They accept a quote |
+| Lost | 0% | They decline, unsubscribe, or you mark it lost |
+
+- Change the chances with **Stage probabilities**. A chance typed on a single deal overrides its stage.
+- A deal's value is what you type on the lead. Without one, it uses the latest quote, else the product's most popular plan. Monthly prices count as twelve months.
+- **Weighted forecast** is each open deal's value times its chance. The chart spreads it by expected close date.
+- Conversion shows the share of leads from the last 180 days that moved from each stage to the next. **Stalled** lists open deals that have not moved for 14 days (changeable).
+
 ## Get found on Google and Bing
 
 Every public page reaches search engines and link previews with its own title, description, social image and structured data (company, products with prices, articles). `/sitemap.xml` and `/robots.txt` are made for you, and the dashboard, quotes and invoices are kept out of search.
