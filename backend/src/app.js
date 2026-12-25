@@ -12,6 +12,7 @@ import { saveLead, qualify, receiveReply, isEmail } from './leads.js';
 import { checkUnsub, suppress } from './messages.js';
 import { stripe, createQuote, sendQuote, createInvoice, acceptQuote, startCheckout, settleSession, markPaid } from './billing.js';
 import { SKILLS, runNow, planAgent } from './agents.js';
+import { pipeline, weighted, dealFor, OPEN } from './pipeline.js';
 import * as seo from './seo.js';
 import { inject } from '../../frontend/inject.mjs';
 import { readFileSync } from 'node:fs';
@@ -152,7 +153,7 @@ export function createApp() {
       q(`SELECT to_char(d,'YYYY-MM-DD') "day", count(l.id)::int n FROM generate_series(CURRENT_DATE-13,CURRENT_DATE,'1 day') d LEFT JOIN leads l ON l.created_at::date=d::date GROUP BY d ORDER BY d`),
     ]);
     const { currency } = await settings();
-    return { stages: Object.fromEntries(stages.map((s) => [s.stage, s.n])), inv, week, tasks, runs, drafts: drafts.n, sources, daily, currency };
+    return { stages: Object.fromEntries(stages.map((s) => [s.stage, s.n])), inv, week, tasks, runs, drafts: drafts.n, sources, daily, currency, weighted: await weighted() };
   }));
   api.post('/tasks/:id/done', h(async (req) => { await q('UPDATE tasks SET done=true WHERE id=$1', [id(req)]); return {}; }));
 
@@ -178,7 +179,7 @@ export function createApp() {
     const l = found(await one('SELECT l.*, p.name product, EXISTS(SELECT 1 FROM suppressions s WHERE s.email=lower(l.email)) unsubscribed FROM leads l LEFT JOIN products p ON p.id=l.product_id WHERE l.id=$1', [id(req)]));
     const [messages, activity, quotes, invoices] = await Promise.all([q('SELECT * FROM messages WHERE lead_id=$1 ORDER BY id DESC LIMIT 50', [l.id]), q('SELECT kind,detail,created_at FROM activities WHERE lead_id=$1 ORDER BY id DESC LIMIT 50', [l.id]),
       q('SELECT id,token,total_cents,currency,interval,status FROM quotes WHERE lead_id=$1 ORDER BY id DESC', [l.id]), q('SELECT id,number,token,total_cents,currency,status,due_on FROM invoices WHERE lead_id=$1 ORDER BY id DESC', [l.id])]);
-    return { ...l, messages, activity, quotes, invoices };
+    return { ...l, ...(await dealFor(l.id)), messages, activity, quotes, invoices };
   }));
   api.post('/leads', h(async (req) => { const l = await saveLead({ ...req.body, fit: 0, source: 'manual', source_detail: `Added by ${req.user.email}`, consent: req.body.consent === true }); if (!l) throw bad('Enter an email, phone or website.'); return qualify(l); }));
   api.post('/leads/import', h(async (req) => {
@@ -190,10 +191,25 @@ export function createApp() {
     const b = req.body; if (b.stage && !STAGES.includes(b.stage)) throw bad('Unknown stage.'); if (b.email && !isEmail(b.email)) throw bad('Enter a valid email address.');
     const l = found(await one(`UPDATE leads SET name=coalesce($2,name),company=coalesce($3,company),title=coalesce($4,title),phone=coalesce($5,phone),email=coalesce($6,email),stage=coalesce($7,stage),product_id=CASE WHEN $8 THEN $9 ELSE product_id END,notes=coalesce($10,notes),updated_at=now() WHERE id=$1 RETURNING *`,
       [id(req), ...['name', 'company', 'title', 'phone'].map((k) => b[k] === undefined ? null : str(b[k], 200)), b.email ? b.email.toLowerCase() : null, b.stage || null, 'product_id' in b, Number(b.product_id) || null, b.notes === undefined ? null : str(b.notes, 5000)]));
+    const deal = {};
+    if ('deal' in b) { const v = String(b.deal ?? '').replace(/[$,\s]/g, ''); if (v === '') deal.deal_cents = null; else { const n = Number(v); if (!(n >= 0 && n < 1e10)) throw bad('Enter the deal value as a number.'); deal.deal_cents = Math.round(n * 100); } }
+    if ('close_on' in b) { if (!b.close_on) deal.close_on = null; else if (/^\d{4}-\d{2}-\d{2}$/.test(b.close_on) && !isNaN(Date.parse(b.close_on))) deal.close_on = b.close_on; else throw bad('Enter the expected close date as a date.'); }
+    if ('probability' in b) { const v = String(b.probability ?? '').replace('%', '').trim(); if (v === '') deal.probability = null; else { const n = Math.round(Number(v)); if (!(n >= 0 && n <= 100)) throw bad('Probability must be between 0 and 100.'); deal.probability = n; } }
+    if ('lost_reason' in b) deal.lost_reason = str(b.lost_reason, 300);
+    const keys = Object.keys(deal);
+    if (keys.length) await q(`UPDATE leads SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1`, [l.id, ...keys.map((k) => deal[k])]);
     if (b.stage === 'lost') await q("UPDATE messages SET status='cancelled', error='Lead marked lost' WHERE lead_id=$1 AND kind IN ('outreach','followup') AND status IN ('draft','queued')", [l.id]);
     if (b.stage) await log(l.id, 'stage', `Moved to ${b.stage} by ${req.user.email}`); return l;
   }));
   api.delete('/leads/:id', h(async (req) => { await q('DELETE FROM leads WHERE id=$1', [id(req)]); return {}; }));
+  // ── Pipeline ───────────────────────────────────────────────────────
+  api.get('/pipeline', h((req) => pipeline({ productId: Number(req.query.product) || null })));
+  api.put('/pipeline/settings', requireAdmin, h(async (req) => {
+    const b = req.body; const p = {};
+    for (const k of OPEN) { const n = Math.round(Number(b[k])); if (!(n >= 0 && n <= 100)) throw bad('Each probability must be between 0 and 100.'); p[k] = n; }
+    const stale = Math.round(Number(b.stale_days ?? 14)); if (!(stale >= 1 && stale <= 365)) throw bad('Days before a deal counts as stalled must be between 1 and 365.');
+    await saveSettings({ stage_probability: p, stale_days: stale }); return pipeline();
+  }));
   api.post('/leads/:id/reply', h(async (req) => { const l = found(await one('SELECT * FROM leads WHERE id=$1', [id(req)])); if (!str(req.body.body, 20000)) throw bad('Paste their reply.'); return receiveReply(l, { subject: req.body.subject, body: str(req.body.body, 20000) }); }));
 
   api.post('/leads/:id/message', h(async (req) => {

@@ -75,6 +75,39 @@ CREATE TABLE IF NOT EXISTS leads (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX IF NOT EXISTS leads_email ON leads (lower(email)) WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS leads_stage ON leads (stage);
+-- Pipeline: deal value, expected close, a per-deal probability, and when each stage was reached
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS deal_cents bigint CHECK (deal_cents >= 0);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS close_on date;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS probability int CHECK (probability BETWEEN 0 AND 100);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS lost_reason text NOT NULL DEFAULT '';
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS stage_at timestamptz;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS closed_at timestamptz;
+UPDATE leads SET stage_at=updated_at WHERE stage_at IS NULL;
+UPDATE leads SET closed_at=updated_at WHERE closed_at IS NULL AND stage IN ('won','lost');
+ALTER TABLE leads ALTER COLUMN stage_at SET DEFAULT now();
+CREATE TABLE IF NOT EXISTS stage_changes (
+  id bigserial PRIMARY KEY, lead_id int NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  from_stage text, to_stage text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS stage_changes_lead ON stage_changes (lead_id, id);
+CREATE OR REPLACE FUNCTION leads_stage_times() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' OR NEW.stage IS DISTINCT FROM OLD.stage THEN
+    NEW.stage_at := now();
+    NEW.closed_at := CASE WHEN NEW.stage IN ('won','lost') THEN now() END;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE FUNCTION leads_stage_history() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN INSERT INTO stage_changes (lead_id, from_stage, to_stage) VALUES (NEW.id, NULL, NEW.stage);
+  ELSIF NEW.stage IS DISTINCT FROM OLD.stage THEN INSERT INTO stage_changes (lead_id, from_stage, to_stage) VALUES (NEW.id, OLD.stage, NEW.stage);
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS leads_stage_times ON leads;
+CREATE TRIGGER leads_stage_times BEFORE INSERT OR UPDATE OF stage ON leads FOR EACH ROW EXECUTE FUNCTION leads_stage_times();
+DROP TRIGGER IF EXISTS leads_stage_history ON leads;
+CREATE TRIGGER leads_stage_history AFTER INSERT OR UPDATE OF stage ON leads FOR EACH ROW EXECUTE FUNCTION leads_stage_history();
 CREATE TABLE IF NOT EXISTS activities (
   id bigserial PRIMARY KEY, lead_id int REFERENCES leads(id) ON DELETE CASCADE, kind text NOT NULL, detail text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now());
