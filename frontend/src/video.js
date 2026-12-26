@@ -27,12 +27,43 @@ function logo(cx, x, y, r) {
   cx.beginPath(); cx.arc(x, y, r * 0.22, 0, Math.PI * 2); cx.fillStyle = CYAN; cx.fill(); cx.beginPath(); cx.arc(x, y, r * 0.12, 0, Math.PI * 2); cx.fillStyle = NAVY; cx.fill();
 }
 
+/**
+ * The turning orb from the NexGen page's hero: a soft glow, two hexagons joined by spokes with cyan dots on the corners,
+ * turning once a minute, a still inner hexagon and the cyan eye in the middle, floating gently up and down.
+ * Drawn to the page's own 400-unit artwork, scaled to radius R.
+ */
+function orb(cx, x, y0, R, t) {
+  const k = R / 200; const y = y0 - Math.sin(t * Math.PI * 2 / 7) * 12 * k; // the page floats 12 units every 7 seconds
+  const g = cx.createRadialGradient(x, y, 0, x, y, 190 * k); g.addColorStop(0, 'rgba(2,211,252,.35)'); g.addColorStop(1, 'rgba(2,211,252,0)');
+  cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, 190 * k, 0, Math.PI * 2); cx.fill();
+  const pts = (r) => Array.from({ length: 6 }, (_, i) => { const a = Math.PI / 3 * i - Math.PI / 2; return [r * Math.cos(a), r * Math.sin(a)]; });
+  const poly = (p, stroke, w, fill) => { cx.beginPath(); p.forEach(([a, b], i) => cx[i ? 'lineTo' : 'moveTo'](a, b)); cx.closePath(); if (fill) { cx.fillStyle = fill; cx.fill(); } cx.strokeStyle = stroke; cx.lineWidth = w; cx.stroke(); };
+  cx.save(); cx.translate(x, y); cx.lineJoin = 'round';
+  cx.save(); cx.rotate(t * Math.PI * 2 / 60);
+  const outer = pts(172 * k), inner = pts(108 * k);
+  cx.shadowColor = 'rgba(2,211,252,.45)'; cx.shadowBlur = 30 * k; poly(outer, CYAN, 3.5 * k, 'rgba(2,211,252,.05)'); cx.shadowBlur = 0;
+  poly(inner, TEAL, 2.5 * k, 'rgba(2,211,252,.06)');
+  cx.globalAlpha = 0.8; cx.strokeStyle = STEEL; cx.lineWidth = 1.3 * k; cx.beginPath(); outer.forEach(([a, b], i) => { cx.moveTo(a, b); cx.lineTo(inner[i][0], inner[i][1]); }); cx.stroke(); cx.globalAlpha = 1;
+  cx.fillStyle = CYAN; outer.forEach(([a, b]) => { cx.beginPath(); cx.arc(a, b, 7 * k, 0, Math.PI * 2); cx.fill(); });
+  cx.restore();
+  poly(pts(50 * k), STEEL, 2.5 * k);
+  cx.shadowColor = 'rgba(2,211,252,.5)'; cx.shadowBlur = 24 * k; cx.fillStyle = CYAN; cx.beginPath(); cx.arc(0, 0, 34 * k, 0, Math.PI * 2); cx.fill(); cx.shadowBlur = 0;
+  cx.fillStyle = NAVY; cx.beginPath(); cx.arc(0, 0, 14 * k, 0, Math.PI * 2); cx.fill();
+  cx.restore();
+}
+
+/** Where the orb sits for each shape, and how much room that leaves the words. */
+function layout(W, H) {
+  if (W > H) return { ox: W * 0.79, oy: H * 0.47, R: H * 0.33, textW: W * 0.58, mid: 0.5 };
+  if (H > W) return { ox: W * 0.5, oy: H * 0.25, R: W * 0.3, textW: W, mid: 0.62 };
+  return { ox: W * 0.76, oy: H * 0.3, R: W * 0.19, textW: W, mid: 0.6 };
+}
+
 /** Draws the frame at time t (seconds). */
 export function drawFrame(cx, plan, t) {
   const [W, H] = SIZE[plan.aspect] || SIZE['16:9']; const u = Math.min(W, H) / 100; const { at, total } = timeline(plan.scenes);
   cx.fillStyle = NAVY; cx.fillRect(0, 0, W, H);
-  // A large faint hexagon behind everything, turning slowly.
-  cx.save(); cx.translate(W * 0.82, H * 0.5); cx.rotate(t * 0.05); cx.globalAlpha = 0.16; hexagon(cx, 0, 0, Math.max(W, H) * 0.42, CYAN, u * 0.5); hexagon(cx, 0, 0, Math.max(W, H) * 0.28, TEAL, u * 0.4); cx.restore();
+  const L = layout(W, H); orb(cx, L.ox, L.oy, L.R, t);
   logo(cx, u * 9, u * 9, u * 4.2);
   cx.font = `800 ${u * 3.2}px Archivo, Verdana, sans-serif`; cx.fillStyle = WHITE; cx.textBaseline = 'middle'; cx.fillText('CORVERXIS', u * 15, u * 8.4);
   cx.font = `500 ${u * 1.8}px Archivo, Verdana, sans-serif`; cx.fillStyle = STEEL; cx.fillText('NexGen', u * 15, u * 11.6);
@@ -41,14 +72,14 @@ export function drawFrame(cx, plan, t) {
   const local = end ? t - (total - END) : t - s.start; const dur = end ? END : s.seconds;
   const alpha = Math.min(ease(local / 0.45), ease((dur - local) / 0.35)); const rise = (1 - ease(local / 0.6)) * u * 4;
   cx.save(); cx.globalAlpha = Math.max(0, alpha);
-  const maxW = W - u * 18; const left = u * 9;
+  const maxW = L.textW - u * 18; const left = u * 9;
   if (end) {
     cx.font = `850 ${u * 8}px Archivo, Verdana, sans-serif`; cx.fillStyle = WHITE; const lines = wrap(cx, plan.product, maxW);
-    lines.forEach((l, i) => cx.fillText(l, left, H * 0.42 + i * u * 9 + rise));
-    cx.font = `700 ${u * 3.6}px Archivo, Verdana, sans-serif`; cx.fillStyle = CYAN; cx.fillText(plan.url, left, H * 0.42 + lines.length * u * 9 + u * 4 + rise);
+    lines.forEach((l, i) => cx.fillText(l, left, H * (L.mid - 0.08) + i * u * 9 + rise));
+    cx.font = `700 ${u * 3.6}px Archivo, Verdana, sans-serif`; cx.fillStyle = CYAN; cx.fillText(plan.url, left, H * (L.mid - 0.08) + lines.length * u * 9 + u * 4 + rise);
   } else {
     const big = W > H ? 7 : 8.5; cx.font = `850 ${u * big}px Archivo, Verdana, sans-serif`; cx.fillStyle = WHITE;
-    const lines = wrap(cx, s.on_screen, maxW).slice(0, 4); const lh = u * big * 1.08; const top = H * 0.5 - (lines.length * lh) / 2 + rise;
+    const lines = wrap(cx, s.on_screen, maxW).slice(0, 4); const lh = u * big * 1.08; const top = H * L.mid - (lines.length * lh) / 2 + rise;
     lines.forEach((l, i) => cx.fillText(l, left, top + i * lh + lh / 2));
     cx.fillStyle = CYAN; cx.fillRect(left, top - u * 3.2, u * 8, u * 0.7);
   }
