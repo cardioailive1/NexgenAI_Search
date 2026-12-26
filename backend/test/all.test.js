@@ -398,5 +398,7 @@ test('studio: drafts a landing page and a video for every product, saying plainl
   assert.equal(ul.data.scenes.at(-1).on_screen, 'Coming soon');
   const vids = await q("SELECT data FROM creatives WHERE kind='video'"); assert.ok(vids.every((v) => v.data.scenes.every((x) => x.on_screen.length < 70)), 'words on screen are never cut off');
   assert.equal((await call('POST', '/api/studio/all', {})).data.made, 0, 'running it again makes no duplicates');
+  const { draftAllOnce } = await import('../src/studio.js'); await q("DELETE FROM settings WHERE key='studio_drafted_all_v1'");
+  assert.ok(await draftAllOnce(), 'drafts automatically the first time'); await new Promise((r) => setTimeout(r, 300)); assert.equal(await draftAllOnce(), null, 'and only once');
   await new Promise((r) => setTimeout(r, 200));
 });
