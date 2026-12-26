@@ -1,7 +1,7 @@
 import { html, $, root, get, post, acts, go, values, toast, money, date, title, describe, boot, icon, themeBtn, hasToken, setToken, api } from './lib.js';
 
-const top = () => html`<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="">NexgenAI Search</a><div class="acts">${themeBtn()}<a class="btn sm" href="${hasToken() ? '/app' : '/login'}">${hasToken() ? 'Dashboard' : 'Sign in'}</a></div></header>`;
-const foot = html`<footer class="foot"><a href="https://www.corverxis.com" target="_blank" rel="noopener">Corverxis Technologies</a>, AI Engineering &amp; Consulting</footer>`;
+const top = () => html`<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="">NexgenAI Search</a><div class="acts"><a class="btn sm tl" href="/tools">Free tools</a>${themeBtn()}<a class="btn sm" href="${hasToken() ? '/app' : '/login'}">${hasToken() ? 'Dashboard' : 'Sign in'}</a></div></header>`;
+const foot = html`<footer class="foot"><a href="https://www.corverxis.com" target="_blank" rel="noopener">Corverxis Technologies</a>, AI Engineering &amp; Consulting · <a href="/tools">Free tools</a></footer>`;
 const show = (v) => { root.innerHTML = html`${top()}${v}${foot}`; };
 const sbox = (q = '') => html`<div class="sbox"><form data-do="search" role="search">${icon('index')}<input id="q" name="q" value="${q}" aria-label="Search" placeholder="Draft a contract, study for an exam, balance the books" autocomplete="off" maxlength="200" role="combobox" aria-expanded="false" aria-controls="sug"><button class="go">Search</button></form><div class="sug" id="sug" role="listbox" hidden></div></div>`;
 
@@ -14,7 +14,7 @@ function mesh(ps) {
 }
 const price = (p) => { const l = (p.plans || []).filter((x) => x.amount_cents).sort((a, b) => a.amount_cents - b.amount_cents)[0]; return l ? `From ${money(l.amount_cents)}${l.interval === 'month' ? ' a month' : ''}` : 'Ask for a price'; };
 export async function home() {
-  title(''); const draw = (ps) => show(html`<main><section class="hero"><div><h1>Find the Nexgen product for the job</h1><p class="lead">Say what you need done. We'll show you which product does it and what it costs.</p>${sbox()}</div><div class="net">${mesh(ps)}</div></section>
+  title(''); const draw = (ps) => show(html`<main><section class="hero"><div><h1>Find the Nexgen product for the job</h1><p class="lead">Say what you need done. We'll show you which product does it and what it costs.</p>${sbox()}<p class="small" style="margin-top:14px">Not sure where to start? Try the free <a href="/tools/app-finder">app finder</a> or <a href="/tools/site-check">check your website for AI search</a>.</p></div><div class="net">${mesh(ps)}</div></section>
     ${ps.length > 0 && html`<section class="dir" id="dir"><h2>All products</h2><ul>${ps.map((p) => html`<li data-k="${`${p.name} ${p.keywords}`.toLowerCase()}"><a href="/p/${p.slug}"><span class="wide">${p.name}</span><span>${p.tagline}</span><span class="pr num">${price(p)}</span></a></li>`)}</ul></section>`}</main>`);
   const say = (ps) => ps.length && describe(`Find the right Nexgen AI product for the job: ${ps.slice(0, 5).map((p) => p.name).join(', ')} and more from Corverxis Technologies. Compare plans and prices.`);
   draw(boot?.products || []); say(boot?.products || []); try { const ps = await get('/public/products'); say(ps); const v = $('#q')?.value; if (location.pathname !== '/') return; draw(ps); $('#q').value = v || ''; light(v || ''); } catch (e) { toast(e.message, true); }
@@ -38,8 +38,8 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.sbox')) hide
 const goSearch = (q) => { hide(); if (q.trim()) go(`/search?q=${encodeURIComponent(q.trim())}`); };
 acts.search = (f) => goSearch(f.q.value); acts.pick = (b) => goSearch(b.textContent);
 
-const leadForm = (o = {}) => html`<form class="form" data-do="lead"><input type="hidden" name="product" value="${o.product}"><input type="hidden" name="ad" value="${o.ad}"><input type="hidden" name="query" value="${o.query}"><input class="hp" name="website_url" tabindex="-1" autocomplete="off" aria-hidden="true">
-  <label>Name<input name="name" required maxlength="200" autocomplete="name"></label><label>Work email<input name="email" type="email" required autocomplete="email"></label><label>Company<input name="company" maxlength="200" autocomplete="organization"></label><label>What do you need?<textarea name="message" maxlength="4000"></textarea></label><button class="go">Send</button><p class="small mute">We'll email you about this request. You can opt out at any time.</p></form>`;
+const leadForm = (o = {}) => html`<form class="form" data-do="lead"><input type="hidden" name="product" value="${o.product}"><input type="hidden" name="ad" value="${o.ad}"><input type="hidden" name="query" value="${o.query}"><input type="hidden" name="tool" value="${o.tool}"><input type="hidden" name="tool_result" value="${o.result}"><input type="hidden" name="website" value="${o.website}"><input class="hp" name="website_url" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <label>Name<input name="name" required maxlength="200" autocomplete="name"></label><label>Work email<input name="email" type="email" required autocomplete="email"></label><label>Company<input name="company" maxlength="200" autocomplete="organization"></label><label>What do you need?<textarea name="message" maxlength="4000">${o.message || ''}</textarea></label><button class="go">${o.button || 'Send'}</button><p class="small mute">We'll email you about this request. You can opt out at any time.</p></form>`;
 acts.lead = async (f) => { await post('/public/leads', values(f)); f.outerHTML = html`<p role="status"><b>Thank you. We have your request</b> and will reply by email.</p>`; };
 
 const hl = (s) => html`${s.split(/(⟦.*?⟧)/).map((x) => x.startsWith('⟦') ? html`<mark>${x.slice(1, -1)}</mark>` : x)}`;
@@ -91,3 +91,46 @@ acts.unsub = async (f) => { await post(`/public/unsubscribe?e=${encodeURICompone
 export function login() { title('Sign in'); show(html`<main class="paper" style="max-width:420px"><div class="box"><h1 style="margin-bottom:18px">Sign in</h1><form class="form" data-do="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="go">Sign in</button></form></div></main>`); }
 acts.login = async (f) => { const r = await api('POST', '/auth/login', values(f)); setToken(r.token); go('/app'); };
 export function lost(m) { title('Not found'); document.head.querySelector('meta[name=robots]')?.setAttribute('content', 'noindex,follow'); document.head.querySelector('link[rel=canonical]')?.remove(); show(html`<main class="paper"><div class="box"><h1>${m === 'Not found.' ? 'This page does not exist' : 'This page could not load'}</h1><p style="margin:12px 0 18px">${m === 'Not found.' ? 'The link may be old or incomplete.' : m}</p><a class="btn" href="/">Go to search</a></div></main>`); }
+
+// ── Free tools ─────────────────────────────────────────────────────
+const TOOLS = [['/tools/app-finder', 'Which app fits my business?', 'Describe your business and what you want to get done. We match you with the Nexgen apps that fit, with prices.'], ['/tools/site-check', 'Website and AI visibility check', 'See whether ChatGPT, Claude, Perplexity, Google and Bing can find and read your site, with a score and a fix for every gap.']];
+const crumbs = (here) => html`<nav class="small mute" style="margin-bottom:14px"><a href="/tools">Free tools</a>${here && html` / ${here}`}</nav>`;
+export function tools() {
+  title('Free tools for your business'); describe('Free tools from Corverxis: find the Nexgen app that fits your business, and check how ready your website is for AI search and search engines.');
+  show(html`<main class="wrap" style="padding-top:28px"><h1 class="big">Free tools</h1><p class="lead" style="max-width:56ch">Useful on their own. No sign-up needed.</p><div class="tools">${TOOLS.map(([u, t, d]) => html`<a class="box tool" href="${u}"><h2>${t}</h2><p class="mute">${d}</p><span class="btn sm">Open</span></a>`)}</div></main>`);
+}
+let opts;
+export async function appFinder() {
+  title('Which app fits my business?'); describe('Describe your business and what you want to get done, and see which Nexgen apps fit, with prices. Free, no sign-up.');
+  opts ||= await get('/public/tools/options');
+  show(html`<main class="wrap" style="padding-top:28px">${crumbs('App finder')}<div class="cols"><div><h1 class="big">Which app fits my business?</h1><p class="lead" style="max-width:52ch">Tell us what you do and what you want to get done. We'll match you with the Nexgen apps that fit.</p>
+    <form class="form" data-do="find_apps" style="max-width:560px;margin-top:22px"><label>About your business<textarea name="business" required maxlength="600" placeholder="A dental practice with two locations. We spend hours on appointment reminders and patient notes."></textarea></label>
+    <div class="two"><label>Main goal<select name="goal">${opts.goals.map((g) => html`<option value="${g.key}">${g.label}</option>`)}</select></label><label>Team size<select name="size">${opts.sizes.map((x) => html`<option>${x}</option>`)}</select></label></div><button class="go">Find my apps</button></form>
+    <div id="apps" aria-live="polite"></div></div><aside></aside></div></main>`);
+}
+acts.find_apps = async (f) => {
+  const v = values(f); const r = await post('/public/tools/app-finder', v); const box = $('#apps');
+  box.innerHTML = html`<section style="margin-top:32px"><h2 style="margin-bottom:12px">${r.general ? 'Good places to start' : 'Apps that fit'}</h2>${r.general ? html`<p class="mute small">We couldn't match that description closely, so here are our most popular apps.</p>` : ''}
+    <div class="picks">${r.picks.map((p) => html`<a class="box pick" href="/p/${p.slug}"><span class="wide">${p.name}</span><span>${p.why}</span><span class="pr num">${p.price}</span></a>`)}</div>
+    <div class="box" style="margin-top:22px;max-width:560px"><h2>Want help choosing?</h2><p class="mute small">We'll reply with advice for your business, a demo or a quote.</p>${leadForm({ tool: 'app-finder', product: r.picks[0]?.slug, result: r.picks.map((p) => p.name).join(', '), message: v.business, button: 'Ask for advice' })}</div></section>`;
+  box.querySelector('h2')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+};
+export function siteCheck() {
+  title('Website and AI visibility check'); describe('Check whether ChatGPT, Claude, Perplexity, Google and Bing can find and read your website. Free score with a fix for every gap.');
+  show(html`<main class="wrap" style="padding-top:28px">${crumbs('Website check')}<h1 class="big">Can AI search find your website?</h1><p class="lead" style="max-width:58ch">We check whether ChatGPT, Claude, Perplexity, Google and Bing can read your site, and the basics search engines look for. You get a score and a fix for every gap.</p>
+    <form class="form row-form" data-do="check_site" style="max-width:640px;margin-top:22px"><label class="hp" for="cs">Website address</label><input id="cs" name="url" required maxlength="300" placeholder="yourbusiness.com" aria-label="Website address" inputmode="url" autocomplete="url"><button class="go">Check my site</button></form>
+    <p class="small mute" style="margin-top:8px">We read only your home page, robots.txt, llms.txt and sitemap, and we follow your robots.txt.</p><div id="report" aria-live="polite"></div></main>`);
+}
+const meter = (n, label) => html`<div class="score"><span class="wide num">${n}</span><span class="small mute">out of 100</span><b>${label}</b><span class="bar"><i style="width:${n}%"></i></span></div>`;
+acts.check_site = async (f) => {
+  const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Checking…';
+  try {
+    const url = f.url.value.trim(); const r = await post('/public/tools/site-check', { url }); const box = $('#report');
+    const group = (g, h) => { const c = r.checks.filter((x) => x.group === g); return html`<section style="margin-top:26px"><h2 style="margin-bottom:10px">${h}</h2><ul class="chk">${c.map((x) => html`<li class="${x.ok ? 'ok' : 'no'}">${icon(x.ok ? 'check' : 'x')}<div><b>${x.label}</b><span class="mute small">${x.found}</span>${x.fix && html`<span class="fix small">Fix: ${x.fix}</span>`}</div></li>`)}</ul></section>`; };
+    const gaps = r.checks.filter((x) => !x.ok).length;
+    box.innerHTML = html`<section style="margin-top:30px"><p class="small mute">${r.site}, checked ${new Date(r.checked_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</p><div class="scores">${meter(r.scores.ai, 'AI search readiness')}${meter(r.scores.site, 'Search engine basics')}</div></section>
+      ${group('ai', 'AI search: ChatGPT, Claude, Perplexity, Google and Bing')}${group('site', 'Search engine basics')}
+      <div class="box" style="margin-top:28px;max-width:560px"><h2>${gaps ? `Want help fixing ${gaps === 1 ? 'this' : `these ${gaps} gaps`}?` : 'Want to go further?'}</h2><p class="mute small">We'll reply with what to fix first for ${r.site}.</p>${leadForm({ tool: 'site-check', website: `https://${r.site}`, result: `${r.site}: AI ${r.scores.ai}/100, basics ${r.scores.site}/100`, message: `Please help me improve ${r.site}.`, button: 'Ask for help' })}</div>`;
+    box.querySelector('.scores')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  } finally { btn.disabled = false; btn.textContent = 'Check my site'; }
+};

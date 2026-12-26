@@ -40,6 +40,12 @@ export async function page(rawPath) {
       body: `${top}<main><section class="hero"><div><h1>Find the Nexgen product for the job</h1><p class="lead">Say what you need done. We'll show you which product does it and what it costs.</p></div></section>
         <section class="dir" id="dir"><h2>All products</h2><ul>${ps.map((p) => `<li><a href="/p/${esc(p.slug)}"><span class="wide">${esc(p.name)}</span><span>${esc(p.tagline)}</span><span class="pr num">${esc(from(p))}</span></a></li>`).join('')}</ul></section></main>${foot}` };
   }
+  const tool = TOOL_PAGES[path];
+  if (tool) {
+    const app = path === '/tools' ? null : { '@type': 'WebApplication', name: tool.h1, description: tool.description, url: abs(path), applicationCategory: 'BusinessApplication', operatingSystem: 'Web', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, publisher: { '@id': ORG['@id'] } };
+    return { status: 200, head: head({ title: tool.title, description: tool.description, path, data: [{ '@context': 'https://schema.org', '@graph': [ORG, ...(app ? [app] : []), { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'NexgenAI Search', item: abs('/') }, { '@type': 'ListItem', position: 2, name: 'Free tools', item: abs('/tools') }, ...(app ? [{ '@type': 'ListItem', position: 3, name: tool.h1, item: abs(path) }] : [])] }] }] }),
+      body: `${top}<main class="wrap"><h1 class="big">${esc(tool.h1)}</h1><p>${esc(tool.description)}</p>${path === '/tools' ? `<ul>${Object.entries(TOOL_PAGES).filter(([k]) => k !== '/tools').map(([k, t]) => `<li><a href="${k}">${esc(t.h1)}</a>: ${esc(t.description)}</li>`).join('')}</ul>` : '<p><a href="/tools">All free tools</a></p>'}</main>${foot}` };
+  }
   let m = path.match(/^\/p\/([a-z0-9-]{1,100})$/);
   if (m) {
     const p = await one('SELECT * FROM products WHERE slug=$1 AND active', [m[1]]);
@@ -70,8 +76,14 @@ export async function sitemap() {
   const rows = await q(`SELECT d.url, d.updated_at FROM documents d LEFT JOIN products p ON p.id=d.product_id WHERE d.kind='article' OR (d.kind='product' AND p.active) ORDER BY d.kind DESC, d.id`);
   const newest = rows.reduce((a, r) => (r.updated_at > a ? r.updated_at : a), new Date(0));
   const url = (loc, mod) => `<url><loc>${esc(abs(loc))}</loc><lastmod>${new Date(mod).toISOString().slice(0, 10)}</lastmod></url>`;
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[url('/', newest.getTime() ? newest : new Date()), ...rows.map((r) => url(r.url, r.updated_at))].join('\n')}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[url('/', newest.getTime() ? newest : new Date()), ...Object.keys(TOOL_PAGES).map((k) => url(k, TOOLS_UPDATED)), ...rows.map((r) => url(r.url, r.updated_at))].join('\n')}\n</urlset>\n`;
 }
+const TOOLS_UPDATED = '2026-12-26';
+export const TOOL_PAGES = {
+  '/tools': { title: 'Free tools for your business | NexgenAI Search', h1: 'Free tools', description: 'Free tools from Corverxis: find the Nexgen app that fits your business, and check how ready your website is for AI search and search engines.' },
+  '/tools/app-finder': { title: 'Which app fits my business? Free app finder | NexgenAI', h1: 'Which app fits my business?', description: 'Describe your business and what you want to get done, and see which Nexgen AI apps fit, with prices. Free, no sign-up.' },
+  '/tools/site-check': { title: 'Free website and AI visibility check | NexgenAI Search', h1: 'Can AI search find your website?', description: 'Check whether ChatGPT, Claude, Perplexity, Google and Bing can find and read your website. Free score with a fix for every gap.' },
+};
 const PRIVATE_PATHS = ['/app', '/login', '/quote/', '/pay/', '/unsubscribe', '/search', '/api/'];
 export async function robots(sameSite = true) {
   if (!sameSite) return 'User-agent: *\nDisallow: /\n'; // a second address for the same site; the main one is APP_URL
@@ -80,7 +92,7 @@ export async function robots(sameSite = true) {
 
 /** Every public page, as full addresses: the home page, active products and published articles. */
 export async function publicUrls() {
-  return [abs('/'), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => abs(r.p))];
+  return [abs('/'), ...Object.keys(TOOL_PAGES).map(abs), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => abs(r.p))];
 }
 
 /** llms.txt: a plain summary of who we are and what we offer, with links, for AI tools that read it. */
@@ -92,11 +104,11 @@ export async function llms() {
     `> Corverxis Technologies is an AI engineering and consulting company. It builds the Nexgen family of enterprise AI applications${ps.length ? `, ${ps.length} in all,` : ''} on its NexGen models, and NexgenAI Search helps people find the right one for the job and see what it costs.`, '',
     `## Products`, '', ...ps.map((p) => `- [${one1(p.name)}](${abs(`/p/${p.slug}`)}): ${one1(p.tagline)}. ${one1(from(p))}.`), '',
     ...(arts.length ? ['## Articles', '', ...arts.map((a) => `- [${one1(a.title)}](${abs(`/a/${a.id}`)})`), ''] : []),
-    `## Company`, '', `- [Corverxis Technologies](https://www.corverxis.com): AI engineering and consulting`, `- [NexGen Console](https://www.nexgenaiconsole.com): use the NexGen models and build agents`, `- [Search every product](${abs('/')})`, ''].join('\n');
+    '## Free tools', '', ...Object.entries(TOOL_PAGES).filter(([k]) => k !== '/tools').map(([k, t]) => `- [${t.h1}](${abs(k)}): ${t.description}`), '', `## Company`, '', `- [Corverxis Technologies](https://www.corverxis.com): AI engineering and consulting`, `- [NexGen Console](https://www.nexgenaiconsole.com): use the NexGen models and build agents`, `- [Search every product](${abs('/')})`, ''].join('\n');
 }
 
 export async function all() {
-  const paths = ['/', ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => r.p)];
+  const paths = ['/', ...Object.keys(TOOL_PAGES), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => r.p)];
   const pages = []; for (const p of paths) pages.push({ path: p, ...(await page(p)) });
   return { pages, sitemap: await sitemap(), robots: await robots(), llms: await llms(), indexnow_key: await indexNowKey(), notFound: await page('/__missing') };
 }
