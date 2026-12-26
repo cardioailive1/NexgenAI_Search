@@ -14,6 +14,7 @@ const priceLine = (p) => { const l = (p.plans || []).filter((x) => x.amount_cent
 const facts = (p) => `${p.name}: ${p.tagline}. ${p.description}\nFeatures: ${(p.features || []).join('; ')}\nPlans: ${(p.plans || []).map((x) => `${x.name} ${x.amount_cents ? usd(x.amount_cents) : 'free'}${x.interval === 'month' ? ' a month' : ''}`).join(', ') || 'price on request'}\nIdeal customer: ${p.ideal_customer || ''}`;
 const RULES = `Write like a helpful person: short, plain, specific, no hype, no exclamation marks. Use only the product facts given. Never invent customers, numbers, results, reviews, awards, discounts or deadlines. ${UNTRUSTED}`;
 
+export const PAGE_SECTIONS = 6;
 export const KINDS = { page: 'Landing page', ad: 'Ad copy', video: 'Video' };
 export const ASPECTS = ['16:9', '9:16', '1:1'];
 /** Runway's preset voices offered for voice-overs (all of them work with the Eleven voice models). */
@@ -24,8 +25,9 @@ export const LIMITS = { google_headline: 30, google_description: 90, meta_primar
 /** Keeps only well-formed content, within limits, whatever the AI or a person sent. */
 export function clean(kind, d = {}) {
   if (kind === 'page') {
-    const sections = (Array.isArray(d.sections) ? d.sections : []).map((x) => ({ heading: s(x?.heading, 80), body: block(x?.body, 700) })).filter((x) => x.heading || x.body).slice(0, 5);
-    return { headline: s(d.headline, 90), subhead: s(d.subhead, 220), sections, cta_label: s(d.cta_label, 30) || 'Ask for a demo' };
+    const sections = (Array.isArray(d.sections) ? d.sections : []).map((x) => ({ heading: s(x?.heading, 80), body: block(x?.body, 700) })).filter((x) => x.heading || x.body).slice(0, PAGE_SECTIONS);
+    const vid = Number(d.video_id);
+    return { headline: s(d.headline, 90), subhead: s(d.subhead, 220), video_id: Number.isInteger(vid) && vid > 0 ? vid : null, sections, cta_label: s(d.cta_label, 30) || 'Ask for a demo' };
   }
   if (kind === 'ad') {
     const g = d.google || {}, m = d.meta || {}, l = d.linkedin || {};
@@ -44,8 +46,19 @@ export function clean(kind, d = {}) {
 /** Made from the facts alone, when no AI key is set. Honest and plain. */
 function template(kind, p, brief) {
   const feats = (p.features || []).slice(0, 4); const price = priceLine(p);
-  if (kind === 'page') return { headline: `${p.name}: ${p.tagline}`, subhead: s(p.description, 220),
-    sections: [...feats.map((f) => ({ heading: f, body: '' })), ...(p.ideal_customer ? [{ heading: 'Who it is for', body: p.ideal_customer }] : []), ...(price ? [{ heading: 'Price', body: `${price}. Ask us for a quote for your team.` }] : [])], cta_label: 'Ask for a demo' };
+  if (kind === 'page') {
+    const plans = (p.plans || []).filter((x) => x.amount_cents); const cap = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
+    const priceBody = plans.length ? `${plans.map((x) => `${x.name} is ${usd(x.amount_cents)}${x.interval === 'month' ? ' a month' : ''}`).join(' and ')}. Ask us for a quote for your team.` : 'Ask us for a price for your team.';
+    const tail = [...(p.ideal_customer ? [{ heading: 'Who it is for', body: `${cap(p.ideal_customer)}.` }] : []), { heading: 'Price', body: priceBody }];
+    // NexgenAI's agents, in the words of the NexgenAI site.
+    if (p.slug === 'nexgen-ai') return { headline: `${p.name}: ${p.tagline}`, subhead: s(p.description, 220), cta_label: 'Try NexgenAI',
+      sections: [{ heading: 'Research Agent: gathers and structures what matters', body: 'Breaks down your task and pulls out the facts, constraints and context from your prompt and attachments.' },
+        { heading: 'Analysis Agent: finds patterns, risks and priorities', body: 'Weighs the findings and ranks what matters most.' },
+        { heading: 'Action Agent: writes the deliverable you asked for', body: 'Turns the analysis into the finished output, such as a brief, plan, draft, checklist or review.' },
+        { heading: 'Quality Agent: checks it before you see it', body: 'Reviews the result for gaps, errors and clarity, and flags anything you should verify.' }, ...tail] };
+    return { headline: `${p.name}: ${p.tagline}`, subhead: s(p.description, 220), cta_label: 'Ask for a demo',
+      sections: [{ heading: 'What it does', body: s(p.description, 700) }, ...(feats.length ? [{ heading: 'What you get', body: (p.features || []).slice(0, 8).map((f) => `• ${f}`).join('\n') }] : []), ...tail] };
+  }
   if (kind === 'ad') { const whole = (a, n) => a.filter((x) => x && x.length <= n); const sentences = String(p.description || '').split(/(?<=\.)\s+/);
     return { google: { headlines: whole([p.name, p.tagline, `${p.name} by Corverxis`, ...feats, price, 'Ask for a demo'], LIMITS.google_headline), descriptions: whole([`${p.tagline}. ${price || 'Ask for a price'}.`, p.tagline, ...sentences], LIMITS.google_description).slice(0, 3) },
     meta: { primary_text: whole([`${p.tagline}. ${feats.slice(0, 2).join('. ')}.`, `${p.tagline}.`], LIMITS.meta_primary)[0] || '', headline: p.name, description: whole([price, 'Ask for a demo'], LIMITS.meta_description)[0] }, linkedin: { intro: whole([`${p.tagline}. ${sentences[0] || ''}`.trim(), `${p.tagline}.`], LIMITS.linkedin_intro)[0] || '', headline: whole([`${p.name}: ${p.tagline}`, p.name], LIMITS.linkedin_headline)[0] } }; }
@@ -195,3 +208,15 @@ export function audioType(b) {
   return null;
 }
 export const MUSIC_MAX_BYTES = 20_000_000;
+
+// ── Videos kept in Studio ──────────────────────────────────────────
+export const MEDIA_MAX_BYTES = 80_000_000;
+/** MP4, MOV or WebM, from the file's first bytes; null if it is not a video we can show. */
+export function videoType(b) {
+  if (!b || b.length < 12) return null;
+  if (b.subarray(4, 8).toString('latin1') === 'ftyp') return b.subarray(8, 12).toString('latin1') === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm';
+  return null;
+}
+/** A video that a published landing page shows, for the public site. */
+export const publicMedia = (id) => one(`SELECT m.mime, m.bytes FROM studio_media m WHERE m.id=$1 AND EXISTS (SELECT 1 FROM creatives c WHERE c.kind='page' AND c.status='published' AND (c.data->>'video_id')::int = m.id)`, [id]);
