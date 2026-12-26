@@ -67,6 +67,15 @@ Scout looks for the people who decide on a purchase, not just the company. Set t
 - **Weighted forecast** is each open deal's value times its chance. The chart spreads it by expected close date.
 - Conversion shows the share of leads from the last 180 days that moved from each stage to the next. **Stalled** lists open deals that have not moved for 14 days (changeable).
 
+## Free tools that bring in leads
+
+Two free tools on the public site, at `/tools`, useful on their own and a source of leads:
+
+- **Which app fits my business?** (`/tools/app-finder`): a visitor describes their business, goal and team size and gets up to three matching apps with prices. The match comes from the search index; with an AI key, a one-line reason per app is written from the product facts only.
+- **Website and AI visibility check** (`/tools/site-check`): scores any public site for AI search readiness (ChatGPT, Claude, Perplexity, Google and Bing crawlers, llms.txt, structured data, sitemap) and search engine basics, with a fix for every gap. It reads only the home page, robots.txt, llms.txt and the sitemap, and follows robots.txt.
+
+Each result offers a short form ("Ask for advice", "Ask for help"). Those leads arrive with source **tool**, the tool's result in the details and consent given, and go straight to Qualifier and Outreach. Both pages are in the sitemap and llms.txt.
+
 ## Found by AI search
 
 ChatGPT, Claude, Perplexity and Copilot can read and cite the public pages; the dashboard, quotes and payments stay private.

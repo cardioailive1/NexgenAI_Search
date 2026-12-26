@@ -15,6 +15,7 @@ import { SKILLS, runNow, planAgent } from './agents.js';
 import { pipeline, weighted, dealFor, OPEN } from './pipeline.js';
 import * as seo from './seo.js';
 import { indexNowKey, notify } from './aisearch.js';
+import { findApps, checkSite, GOALS, SIZES } from './tools.js';
 import { inject } from '../../frontend/inject.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -75,12 +76,18 @@ export function createApp() {
     return {};
   }));
   pub.post('/ads/:id/click', limit(20), h(async (req) => { await q("UPDATE ads SET clicks=clicks+1 WHERE id=$1 AND status='active' AND clicks<impressions", [id(req)]); return {}; }));
+  // ── Public: free tools ─────────────────────────────────────────────
+  pub.get('/tools/options', h(() => ({ goals: Object.entries(GOALS).map(([k, v]) => ({ key: k, label: v.label })), sizes: SIZES })));
+  pub.post('/tools/app-finder', limit(20), h((req) => findApps({ business: req.body.business, goal: str(req.body.goal, 20), size: str(req.body.size, 40) })));
+  pub.post('/tools/site-check', limit(6, 10), h((req) => checkSite(req.body.url)));
   pub.post('/leads', limit(8, 10), h(async (req) => {
     const b = req.body; if (b.website_url) return { ok: true }; // hidden field that only bots fill in
     if (!isEmail(str(b.email, 254))) throw bad('Please enter a valid email address.');
     if (!str(b.name, 200)) throw bad('Please enter your name.');
     const ad = Number(b.ad) | 0; const adRow = ad ? await one('SELECT id FROM ads WHERE id=$1', [ad]) : null;
-    const l = await saveLead({ name: b.name, email: b.email, company: b.company, phone: b.phone, message: b.message, product_id: await productId(b.product), ad_id: adRow?.id, source: adRow ? 'ad' : 'form', source_detail: str(b.query, 200) && `Searched "${str(b.query, 200)}"`, consent: true });
+    const tool = { 'app-finder': 'App finder', 'site-check': 'Website check' }[str(b.tool, 20)];
+    const detail = tool ? `${tool}: ${str(b.tool_result, 300)}` : str(b.query, 200) && `Searched "${str(b.query, 200)}"`;
+    const l = await saveLead({ name: b.name, email: b.email, company: b.company, phone: b.phone, website: str(b.website, 300), message: b.message, product_id: await productId(b.product), ad_id: adRow?.id, source: adRow ? 'ad' : tool ? 'tool' : 'form', source_detail: detail, consent: true });
     if (l) qualify(l).catch((e) => console.error('[qualify]', e.message));
     return { ok: true };
   }));

@@ -241,3 +241,27 @@ test('AI search: named crawler rules, llms.txt, IndexNow key and product questio
   assert.match((await call('POST', '/api/search-engines/notify', {})).data.why || '', /not a public https address|Accepted|Received|Could not reach|Answered|Key not found|Rejected|matched|Too many/);
   assert.equal((await notify(['http://elsewhere.test/'])).ok, false);
 });
+
+test('free tools: app finder, website check, leads from tools and search engine pages', async () => {
+  const opts = (await call('GET', '/api/public/tools/options', null, false)).data; assert.ok(opts.goals.some((g) => g.key === 'care'));
+  const f = (await call('POST', '/api/public/tools/app-finder', { business: 'A dental practice with two clinics. We want online booking, patient reminders and telehealth.', goal: 'care', size: '11 to 50 people' }, false)).data;
+  assert.equal(f.general, false); assert.ok(f.picks.length >= 1 && f.picks.length <= 3); assert.ok(f.picks.some((p) => p.slug === 'medcrm'), JSON.stringify(f.picks.map((p) => p.slug)));
+  assert.ok(f.picks.every((p) => p.name && p.price && p.why));
+  assert.equal((await call('POST', '/api/public/tools/app-finder', { business: '' }, false)).status, 400);
+  const fin = (await call('POST', '/api/public/tools/app-finder', { business: 'Accounting firm, month-end close and audit work', goal: 'admin' }, false)).data; assert.equal(fin.picks[0].slug, 'nexgen-finance');
+
+  const url = `localhost:${site.address().port}`;
+  const rr = await call('POST', '/api/public/tools/site-check', { url: `http://${url}` }, false); const r = rr.data; assert.equal(rr.status, 200, JSON.stringify(r));
+  assert.ok(r.scores.ai >= 0 && r.scores.ai <= 100 && r.scores.site >= 0, JSON.stringify(r).slice(0, 300));
+  const c = Object.fromEntries(r.checks.map((x) => [x.id, x]));
+  assert.equal(c['bot-OAI-SearchBot'].ok, true, 'robots.txt there only blocks /private'); assert.equal(c.llms.ok, false); assert.match(c.llms.fix, /llms\.txt/); assert.equal(c.https.ok, false); assert.equal(c.https.fix.length > 0, true);
+  assert.ok(r.checks.filter((x) => x.ok).every((x) => x.fix === ''));
+  assert.equal((await call('POST', '/api/public/tools/site-check', { url: 'not a site' }, false)).status, 400);
+
+  assert.equal((await call('POST', '/api/public/leads', { name: 'Dana', email: 'dana@clinic-tool.test', tool: 'site-check', website: 'https://clinic-tool.test', tool_result: 'clinic-tool.test: AI 50/100, basics 70/100', message: 'Help please' }, false)).status, 200);
+  const l = await one("SELECT * FROM leads WHERE email='dana@clinic-tool.test'"); assert.equal(l.source, 'tool'); assert.match(l.source_detail, /^Website check: clinic-tool\.test: AI 50\/100/); assert.equal(l.consent, true); assert.equal(l.website, 'https://clinic-tool.test');
+
+  const seo = await import('../src/seo.js');
+  const pg = await seo.page('/tools/site-check'); assert.equal(pg.status, 200); assert.match(pg.head, /"@type":"WebApplication"/); assert.match(pg.head, /index,follow/);
+  assert.match(await seo.sitemap(), /\/tools\/app-finder<\/loc>/); assert.match(await seo.llms(), /## Free tools/); assert.ok((await seo.publicUrls()).some((u) => u.endsWith('/tools/site-check')));
+});
