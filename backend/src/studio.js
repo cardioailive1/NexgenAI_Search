@@ -241,3 +241,9 @@ export function makeForAll(kinds = ['page', 'video']) {
   return allJob;
 }
 export const allStatus = () => allJob || { running: false };
+
+/** Once per site: drafts a landing page and a video for every product, so Studio is filled without anyone pressing the button. */
+export async function draftAllOnce() {
+  const r = await one("INSERT INTO settings VALUES ('studio_drafted_all_v1','true') ON CONFLICT DO NOTHING RETURNING 1");
+  return r ? makeForAll(['page', 'video']) : null;
+}

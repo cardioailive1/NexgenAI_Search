@@ -4,10 +4,12 @@ import { ensureAdmin } from './auth.js';
 import { loadSecret } from './messages.js';
 import { seed } from './seed.js';
 import { indexProducts, refreshTerms } from './search.js';
+import { draftAllOnce } from './studio.js';
 import { startScheduler } from './agents.js';
 import { createApp } from './app.js';
 
 await migrate(); await loadSecret(); await seed(); await ensureAdmin(); await indexProducts(); await refreshTerms();
+await draftAllOnce(); // fills Studio with a page and a video per product, once
 const s = status();
 console.log(`[setup] AI: ${s.ai || 'off (templates only)'} | web search: ${s.web ? 'on' : 'off'} | email: ${s.email ? 'on' : 'off'} | card payments: ${s.stripe ? (s.stripeWebhook ? 'on' : 'on, webhook missing') : 'off'}`);
 if (cfg.runScheduler) { startScheduler(); const { checkFootage } = await import('./studio.js'); setInterval(() => checkFootage().catch((e) => console.warn('[studio]', e.message)), 20_000).unref(); }
