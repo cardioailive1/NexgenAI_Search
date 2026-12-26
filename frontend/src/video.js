@@ -38,7 +38,7 @@ const HOP = 1.6; // seconds for work to pass from one agent, through the core, t
  * work from each agent through the core to the next, lighting each one up as it arrives. Names stay upright.
  * Drawn to the page's own 400-unit artwork, scaled to radius R.
  */
-function orb(cx, x, y0, R, t, u) {
+function orb(cx, x, y0, R, t, u, agents = true, focus = -1) {
   const k = R / 200; const y = y0 - Math.sin(t * Math.PI * 2 / 7) * 12 * k; // the page floats 12 units every 7 seconds
   const rot = t * Math.PI * 2 / 60; const ang = (i) => rot + Math.PI / 3 * i - Math.PI / 2;
   const at = (r, i) => [x + r * Math.cos(ang(i)), y + r * Math.sin(ang(i))];
@@ -51,10 +51,12 @@ function orb(cx, x, y0, R, t, u) {
   poly(inner, TEAL, 2.5 * k, 'rgba(2,211,252,.06)');
   cx.globalAlpha = 0.8; cx.strokeStyle = STEEL; cx.lineWidth = 1.3 * k; cx.beginPath(); outer.forEach(([a, b], i) => { cx.moveTo(a, b); cx.lineTo(inner[i][0], inner[i][1]); }); cx.stroke();
   // Each agent's line runs on from the inner hexagon to the core, the path work travels.
-  cx.globalAlpha = 0.45; cx.setLineDash([4 * k, 5 * k]); cx.beginPath(); AGENT_CORNERS.forEach((c) => { cx.moveTo(inner[c][0], inner[c][1]); cx.lineTo(x, y); }); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1;
-  cx.fillStyle = CYAN; [0, 3].forEach((c) => { cx.beginPath(); cx.arc(outer[c][0], outer[c][1], 7 * k, 0, Math.PI * 2); cx.fill(); });
+  if (agents) { cx.globalAlpha = 0.45; cx.setLineDash([4 * k, 5 * k]); cx.beginPath(); AGENT_CORNERS.forEach((c) => { cx.moveTo(inner[c][0], inner[c][1]); cx.lineTo(x, y); }); cx.stroke(); cx.setLineDash([]); } cx.globalAlpha = 1;
+  cx.fillStyle = CYAN; (agents ? [0, 3] : [0, 1, 2, 3, 4, 5]).forEach((c) => { cx.beginPath(); cx.arc(outer[c][0], outer[c][1], 7 * k, 0, Math.PI * 2); cx.fill(); });
   poly([0, 1, 2, 3, 4, 5].map((i) => [x + 50 * k * Math.cos(Math.PI / 3 * i - Math.PI / 2), y + 50 * k * Math.sin(Math.PI / 3 * i - Math.PI / 2)]), STEEL, 2.5 * k); // the inner hexagon stays still
 
+  if (!agents) { cx.shadowColor = 'rgba(2,211,252,.5)'; cx.shadowBlur = 24 * k; cx.fillStyle = CYAN; cx.beginPath(); cx.arc(x, y, 34 * k, 0, Math.PI * 2); cx.fill(); cx.shadowBlur = 0;
+    cx.fillStyle = NAVY; cx.beginPath(); cx.arc(x, y, 14 * k, 0, Math.PI * 2); cx.fill(); cx.restore(); return; }
   // Work passing: from the current agent in to the core, then out to the next agent.
   const n = AGENTS.length; const step = Math.floor(t / HOP) % n; const f = (t % HOP) / HOP; const from = AGENT_CORNERS[step], to = AGENT_CORNERS[(step + 1) % n];
   const lerp = (a, b, q) => [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q]; const e = (q) => q < 0.5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2;
@@ -69,13 +71,13 @@ function orb(cx, x, y0, R, t, u) {
 
   // The agents. The one working glows; the next lights up as the work arrives.
   AGENT_CORNERS.forEach((c, i) => {
-    const [ax, ay] = outer[c]; const glow = i === step ? Math.max(0, 1 - f * 1.6) : i === (step + 1) % n ? Math.max(0, (f - 0.82) / 0.18) : 0;
+    const [ax, ay] = outer[c]; const glow = i === focus ? 1 : i === step ? Math.max(0, 1 - f * 1.6) : i === (step + 1) % n ? Math.max(0, (f - 0.82) / 0.18) : 0;
     const r = 17 * k * (1 + 0.1 * glow);
     cx.shadowColor = 'rgba(2,211,252,.8)'; cx.shadowBlur = 26 * k * glow; cx.fillStyle = glow > 0.05 ? CYAN : NAVY; cx.globalAlpha = 1;
     cx.beginPath(); cx.arc(ax, ay, r, 0, Math.PI * 2); cx.fill(); cx.shadowBlur = 0; cx.strokeStyle = CYAN; cx.lineWidth = 3 * k; cx.stroke();
     icon(cx, i, ax, ay, 8 * k, glow > 0.05 ? NAVY : CYAN, k);
     // The name on two lines, "Research" over "Agent", so it stays inside the frame as the hexagon turns.
-    const dx = Math.cos(ang(c)), dy = Math.sin(ang(c)); const fs = Math.max(u * 1.9, 15 * k); const lx = ax + dx * (r + 10 * k), ly = ay + dy * (r + 18 * k);
+    const dx = Math.cos(ang(c)), dy = Math.sin(ang(c)); const fs = Math.max(u * 1.9, 15 * k); const lx = ax + dx * (r + 10 * k), ly = ay + dy * (r + 18 * k) + (dy > 0.3 ? fs * 0.75 * dy : dy < -0.3 ? fs * 0.75 * dy : 0); // above or below the circle, the two lines clear it
     cx.textAlign = dx > 0.3 ? 'left' : dx < -0.3 ? 'right' : 'center';
     cx.font = `700 ${fs}px Archivo, Verdana, sans-serif`; cx.fillStyle = glow > 0.05 ? CYAN : SOFT; cx.fillText(AGENTS[i], lx, ly - fs * 0.5);
     cx.font = `500 ${fs * 0.8}px Archivo, Verdana, sans-serif`; cx.fillStyle = glow > 0.05 ? CYAN : STEEL; cx.fillText('Agent', lx, ly + fs * 0.55);
@@ -112,7 +114,10 @@ function caption(cx, L, u) {
 export function drawFrame(cx, plan, t) {
   const [W, H] = SIZE[plan.aspect] || SIZE['16:9']; const u = Math.min(W, H) / 100; const { at, total } = timeline(plan.scenes);
   cx.fillStyle = NAVY; cx.fillRect(0, 0, W, H);
-  const L = layout(W, H); orb(cx, L.ox, L.oy, L.R, t, u); caption(cx, L, u);
+  // NexgenAI videos show its four agents at work; other products get the plain orb, with no claim about agents.
+  const L = layout(W, H); const cur = [...at].reverse().find((x) => t >= x.start && t < total - END);
+  const focus = plan.agents && cur ? AGENTS.findIndex((a) => new RegExp(`\\b${a} Agent\\b`, 'i').test(`${cur.on_screen} ${cur.narration}`)) : -1;
+  orb(cx, L.ox, L.oy, L.R, t, u, !!plan.agents, focus); if (plan.agents) caption(cx, L, u);
   logo(cx, u * 9, u * 9, u * 4.2);
   cx.font = `800 ${u * 3.2}px Archivo, Verdana, sans-serif`; cx.fillStyle = WHITE; cx.textBaseline = 'middle'; cx.fillText('CORVERXIS', u * 15, u * 8.4);
   cx.font = `500 ${u * 1.8}px Archivo, Verdana, sans-serif`; cx.fillStyle = STEEL; cx.fillText('NexGen', u * 15, u * 11.6);
