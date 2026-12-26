@@ -89,7 +89,7 @@ export async function llms() {
   const arts = await q("SELECT id,title FROM content WHERE status='published' ORDER BY created_at DESC LIMIT 50");
   const one1 = (t) => String(t || '').replace(/[<>]/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim(); // plain Markdown, never markup
   return [`# NexgenAI by Corverxis Technologies`, '',
-    `> Corverxis Technologies is an AI engineering and consulting company. It builds the Nexgen family of enterprise AI applications${ps.length ? `, ${ps.length} in all,` : ''} on its own NexGen models, and NexgenAI Search helps people find the right one for the job and see what it costs.`, '',
+    `> Corverxis Technologies is an AI engineering and consulting company. It builds the Nexgen family of enterprise AI applications${ps.length ? `, ${ps.length} in all,` : ''} on its NexGen models, and NexgenAI Search helps people find the right one for the job and see what it costs.`, '',
     `## Products`, '', ...ps.map((p) => `- [${one1(p.name)}](${abs(`/p/${p.slug}`)}): ${one1(p.tagline)}. ${one1(from(p))}.`), '',
     ...(arts.length ? ['## Articles', '', ...arts.map((a) => `- [${one1(a.title)}](${abs(`/a/${a.id}`)})`), ''] : []),
     `## Company`, '', `- [Corverxis Technologies](https://www.corverxis.com): AI engineering and consulting`, `- [NexGen Console](https://www.nexgenaiconsole.com): use the NexGen models and build agents`, `- [Search every product](${abs('/')})`, ''].join('\n');

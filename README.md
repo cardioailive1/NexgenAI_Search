@@ -67,6 +67,15 @@ Scout looks for the people who decide on a purchase, not just the company. Set t
 - **Weighted forecast** is each open deal's value times its chance. The chart spreads it by expected close date.
 - Conversion shows the share of leads from the last 180 days that moved from each stage to the next. **Stalled** lists open deals that have not moved for 14 days (changeable).
 
+## Found by AI search
+
+ChatGPT, Claude, Perplexity and Copilot can read and cite the public pages; the dashboard, quotes and payments stay private.
+
+- **robots.txt** names the AI search crawlers (OAI-SearchBot, Claude-SearchBot, Claude-User, PerplexityBot and others) and welcomes them on public pages. Training crawlers (GPTBot, ClaudeBot, Google-Extended and others) are allowed unless you switch them off in **Settings > AI search**; search answers are unaffected either way.
+- **/llms.txt** is a plain summary of the company and every product, with links, for AI tools that read it.
+- **IndexNow**: when products or articles change, the site tells Bing, Copilot and other IndexNow engines straight away (after the site rebuilds). **Settings > Tell search engines now** sends a notice by hand. It needs `APP_URL` to be the public https address.
+- Product pages carry a short Questions section with matching FAQ structured data, so answers can be quoted.
+
 ## Get found on Google and Bing
 
 Every public page reaches search engines and link previews with its own title, description, social image and structured data (company, products with prices, articles). `/sitemap.xml` and `/robots.txt` are made for you, and the dashboard, quotes and invoices are kept out of search.
