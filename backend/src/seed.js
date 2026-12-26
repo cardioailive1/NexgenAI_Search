@@ -45,8 +45,17 @@ const AGENTS = [ // name, skill, every N minutes, config, instructions
   ['Collector', 'collect', 180, {}, ''], ['Ad Manager', 'ads', 1440, {}, ''], ['Indexer', 'index', 720, { refresh_hours: 24 }, ''],
   ['Content Writer', 'content', 10080, {}, 'An article that answers a question the ideal customer would search for.'],
 ];
+/** Agents added after launch: created once on sites seeded before they existed, so a later deletion sticks. */
+const LATER_AGENTS = [['Studio', 'studio', 10080, { kinds: ['page', 'ad', 'video'] }, 'A landing page, ad copy and a short video for the product with the least marketing so far.']];
+async function laterAgents() {
+  for (const [name, skill, mins, config, ins] of LATER_AGENTS) {
+    const key = `agent_added_${skill}`; if (await one('SELECT 1 FROM settings WHERE key=$1', [key])) continue;
+    if (!await one('SELECT 1 FROM agents WHERE skill=$1', [skill])) await q('INSERT INTO agents (name,skill,interval_minutes,config,instructions) VALUES ($1,$2,$3,$4,$5)', [name, skill, mins, JSON.stringify(config), ins]);
+    await q("INSERT INTO settings VALUES ($1,'true') ON CONFLICT DO NOTHING", [key]);
+  }
+}
 export async function seed() {
-  if (await one("SELECT 1 FROM settings WHERE key='seeded'")) return; // only ever once, so deletions stick
+  if (await one("SELECT 1 FROM settings WHERE key='seeded'")) return laterAgents(); // only ever once, so deletions stick
   for (const [i, [slug, name, tagline, description, features, keywords, ideal, url, plans]] of PRODUCTS.entries()) {
     const p = await one(`INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (slug) DO NOTHING RETURNING id`,
       [slug, name, tagline, description, JSON.stringify(features), keywords, ideal, url, JSON.stringify(plans), i + 1]);
@@ -55,4 +64,5 @@ export async function seed() {
   await q("INSERT INTO sources (url,max_pages) VALUES ('https://www.corverxis.com',40) ON CONFLICT DO NOTHING");
   for (const [name, skill, mins, config, ins] of AGENTS) await q('INSERT INTO agents (name,skill,interval_minutes,config,instructions) VALUES ($1,$2,$3,$4,$5)', [name, skill, mins, JSON.stringify(config), ins]);
   await q("INSERT INTO settings VALUES ('seeded','true') ON CONFLICT DO NOTHING");
+  await laterAgents();
 }

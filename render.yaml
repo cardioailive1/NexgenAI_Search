@@ -21,6 +21,7 @@ services:
       - { key: NEXGEN_MODEL, value: nexgen-pro-v1 }
       - { key: ANTHROPIC_API_KEY, sync: false }       # optional, used only when NEXGEN_API_KEY is empty
       - { key: BRAVE_SEARCH_API_KEY, sync: false }
+      - { key: RUNWAY_API_KEY, sync: false }          # optional: AI footage in Studio (dev.runway.com), about $0.10 a second at 720p
       - { key: RESEND_API_KEY, sync: false }
       - { key: EMAIL_FROM, sync: false }              # Corverxis <sales@yourdomain.com>, domain verified in Resend
       - { key: EMAIL_REPLY_TO, sync: false }
@@ -30,6 +31,7 @@ services:
       - { key: GOOGLE_SITE_VERIFICATION, sync: false } # optional: code from Google Search Console
       - { key: BING_SITE_VERIFICATION, sync: false }   # optional: code from Bing Webmaster Tools
       - { key: DAILY_WEB_SEARCHES, value: 500 }       # spending limits
+      - { key: DAILY_VIDEO_CLIPS, value: 5 }
       - { key: DAILY_AI_CALLS, value: 1000 }
 
   - type: web
@@ -45,6 +47,7 @@ services:
       # Product and article pages are ready-made files; send those addresses to them before the catch-all.
       - { type: rewrite, source: /p/:slug, destination: /p/:slug/index.html }
       - { type: rewrite, source: /a/:id, destination: /a/:id/index.html }
+      - { type: rewrite, source: /l/:slug, destination: /l/:slug/index.html }
       - { type: rewrite, source: /tools, destination: /tools/index.html }
       - { type: rewrite, source: /tools/:name, destination: /tools/:name/index.html }
       - { type: rewrite, source: /*, destination: /index.html }

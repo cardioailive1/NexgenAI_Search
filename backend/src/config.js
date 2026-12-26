@@ -10,6 +10,7 @@ export const cfg = {
   nexgenUrl: clean(env.NEXGEN_BASE_URL), nexgenKey: (env.NEXGEN_API_KEY || '').trim(), nexgenModel: env.NEXGEN_MODEL || 'nexgen-pro-v1',
   anthropicKey: (env.ANTHROPIC_API_KEY || '').trim(), anthropicModel: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
   braveKey: (env.BRAVE_SEARCH_API_KEY || '').trim(),
+  runwayKey: (env.RUNWAY_API_KEY || '').trim(), runwayModel: (env.RUNWAY_VIDEO_MODEL || 'gemini_omni_flash_1.1').trim(), dailyVideoClips: Number(env.DAILY_VIDEO_CLIPS) || 5,
   resendKey: (env.RESEND_API_KEY || '').trim(), emailFrom: (env.EMAIL_FROM || '').trim(), replyTo: (env.EMAIL_REPLY_TO || '').trim(),
   stripeKey: (env.STRIPE_SECRET_KEY || '').trim(), stripeWebhookSecret: (env.STRIPE_WEBHOOK_SECRET || '').trim(),
   webhookKey: (env.WEBHOOK_KEY || '').trim(),
@@ -20,6 +21,6 @@ export const cfg = {
 };
 export const status = () => ({
   ai: cfg.nexgenUrl && cfg.nexgenKey ? 'NexGen' : cfg.anthropicKey ? 'Claude' : null,
-  web: !!cfg.braveKey, email: !!(cfg.resendKey && cfg.emailFrom),
+  web: !!cfg.braveKey, footage: !!cfg.runwayKey, email: !!(cfg.resendKey && cfg.emailFrom),
   stripe: !!cfg.stripeKey, stripeWebhook: !!cfg.stripeWebhookSecret, appUrl: !!(env.APP_URL || '').trim(),
 });

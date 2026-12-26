@@ -40,6 +40,13 @@ export async function page(rawPath) {
       body: `${top}<main><section class="hero"><div><h1>Find the Nexgen product for the job</h1><p class="lead">Say what you need done. We'll show you which product does it and what it costs.</p></div></section>
         <section class="dir" id="dir"><h2>All products</h2><ul>${ps.map((p) => `<li><a href="/p/${esc(p.slug)}"><span class="wide">${esc(p.name)}</span><span>${esc(p.tagline)}</span><span class="pr num">${esc(from(p))}</span></a></li>`).join('')}</ul></section></main>${foot}` };
   }
+  const lm = path.match(/^\/l\/([a-z0-9-]{1,80})$/);
+  if (lm) {
+    const lp = await one(`SELECT c.slug, c.data, p.slug pslug, p.name product FROM creatives c JOIN products p ON p.id=c.product_id WHERE c.kind='page' AND c.status='published' AND c.slug=$1`, [lm[1]]);
+    if (lp) { const d = lp.data;
+      return { status: 200, head: head({ title: d.headline.slice(0, 70), description: clip(d.subhead || d.headline), path, data: [{ '@context': 'https://schema.org', '@graph': [ORG, { '@type': 'WebPage', name: d.headline, description: d.subhead, url: abs(path), about: { '@type': 'SoftwareApplication', name: lp.product, url: abs(`/p/${lp.pslug}`) }, publisher: { '@id': ORG['@id'] } }] }] }),
+        body: `${top}<main class="wrap"><p><a href="/p/${esc(lp.pslug)}">${esc(lp.product)}</a></p><h1 class="big">${esc(d.headline)}</h1><p>${esc(d.subhead)}</p>${(d.sections || []).map((x) => `<h2>${esc(x.heading)}</h2><p>${esc(x.body)}</p>`).join('')}</main>${foot}` }; }
+  }
   const tool = TOOL_PAGES[path];
   if (tool) {
     const app = path === '/tools' ? null : { '@type': 'WebApplication', name: tool.h1, description: tool.description, url: abs(path), applicationCategory: 'BusinessApplication', operatingSystem: 'Web', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, publisher: { '@id': ORG['@id'] } };
@@ -73,7 +80,7 @@ export async function page(rawPath) {
 }
 
 export async function sitemap() {
-  const rows = await q(`SELECT d.url, d.updated_at FROM documents d LEFT JOIN products p ON p.id=d.product_id WHERE d.kind='article' OR (d.kind='product' AND p.active) ORDER BY d.kind DESC, d.id`);
+  const rows = [...await q(`SELECT d.url, d.updated_at FROM documents d LEFT JOIN products p ON p.id=d.product_id WHERE d.kind='article' OR (d.kind='product' AND p.active) ORDER BY d.kind DESC, d.id`), ...await q("SELECT '/l/'||slug url, updated_at FROM creatives WHERE kind='page' AND status='published' ORDER BY id")];
   const newest = rows.reduce((a, r) => (r.updated_at > a ? r.updated_at : a), new Date(0));
   const url = (loc, mod) => `<url><loc>${esc(abs(loc))}</loc><lastmod>${new Date(mod).toISOString().slice(0, 10)}</lastmod></url>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[url('/', newest.getTime() ? newest : new Date()), ...Object.keys(TOOL_PAGES).map((k) => url(k, TOOLS_UPDATED)), ...rows.map((r) => url(r.url, r.updated_at))].join('\n')}\n</urlset>\n`;
@@ -92,7 +99,7 @@ export async function robots(sameSite = true) {
 
 /** Every public page, as full addresses: the home page, active products and published articles. */
 export async function publicUrls() {
-  return [abs('/'), ...Object.keys(TOOL_PAGES).map(abs), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => abs(r.p))];
+  return [abs('/'), ...Object.keys(TOOL_PAGES).map(abs), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published' UNION ALL SELECT '/l/'||slug FROM creatives WHERE kind='page' AND status='published'")).map((r) => abs(r.p))];
 }
 
 /** llms.txt: a plain summary of who we are and what we offer, with links, for AI tools that read it. */
@@ -108,7 +115,7 @@ export async function llms() {
 }
 
 export async function all() {
-  const paths = ['/', ...Object.keys(TOOL_PAGES), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => r.p)];
+  const paths = ['/', ...Object.keys(TOOL_PAGES), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published' UNION ALL SELECT '/l/'||slug FROM creatives WHERE kind='page' AND status='published'")).map((r) => r.p)];
   const pages = []; for (const p of paths) pages.push({ path: p, ...(await page(p)) });
   return { pages, sitemap: await sitemap(), robots: await robots(), llms: await llms(), indexnow_key: await indexNowKey(), notFound: await page('/__missing') };
 }

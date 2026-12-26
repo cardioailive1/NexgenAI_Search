@@ -153,3 +153,17 @@ CREATE TABLE IF NOT EXISTS content (
 CREATE TABLE IF NOT EXISTS tasks (
   id serial PRIMARY KEY, key text UNIQUE, title text NOT NULL, link text NOT NULL DEFAULT '', done boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now());
+
+-- ── Studio: landing pages, ad copy and videos for our own products ──
+CREATE TABLE IF NOT EXISTS creatives (
+  id serial PRIMARY KEY, kind text NOT NULL CHECK (kind IN ('page','ad','video')),
+  product_id int REFERENCES products(id) ON DELETE SET NULL, agent_id int REFERENCES agents(id) ON DELETE SET NULL,
+  title text NOT NULL, brief text NOT NULL DEFAULT '', slug text UNIQUE, data jsonb NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published')),
+  footage_job text NOT NULL DEFAULT '', footage_status text NOT NULL DEFAULT '' CHECK (footage_status IN ('','running','done','failed')),
+  footage_error text NOT NULL DEFAULT '', footage_checked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS creatives_kind ON creatives (kind, id DESC);
+CREATE TABLE IF NOT EXISTS creative_files (
+  creative_id int PRIMARY KEY REFERENCES creatives(id) ON DELETE CASCADE, mime text NOT NULL, bytes bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now());

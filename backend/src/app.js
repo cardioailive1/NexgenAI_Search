@@ -16,6 +16,7 @@ import { pipeline, weighted, dealFor, OPEN } from './pipeline.js';
 import * as seo from './seo.js';
 import { indexNowKey, notify } from './aisearch.js';
 import { findApps, checkSite, GOALS, SIZES } from './tools.js';
+import * as studio from './studio.js';
 import { inject } from '../../frontend/inject.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -62,6 +63,7 @@ export function createApp() {
   pub.get('/products/:slug', h(async (req) => found(await one('SELECT slug,name,tagline,description,features,url,plans FROM products WHERE slug=$1 AND active', [req.params.slug]))));
   pub.get('/articles/:id', h(async (req) => found(await one("SELECT c.id,c.title,c.body,c.created_at,p.name product,p.slug FROM content c LEFT JOIN products p ON p.id=c.product_id WHERE c.id=$1 AND c.status='published'", [id(req)]))));
   pub.get('/seo', limit(30), h(() => seo.all()));
+  pub.get('/pages/:slug', h(async (req) => { const p = found(await studio.publicPage(req.params.slug)); const { plans, ...rest } = p; return rest; }));
   pub.get('/search', limit(60), h((req) => search(req.query.q, { page: Math.min(20, Math.max(1, parseInt(req.query.page) || 1)) })));
   pub.get('/suggest', limit(240), h((req) => suggest(req.query.q)));
   pub.get('/web', limit(12), h(async (req) => {
@@ -85,9 +87,9 @@ export function createApp() {
     if (!isEmail(str(b.email, 254))) throw bad('Please enter a valid email address.');
     if (!str(b.name, 200)) throw bad('Please enter your name.');
     const ad = Number(b.ad) | 0; const adRow = ad ? await one('SELECT id FROM ads WHERE id=$1', [ad]) : null;
-    const tool = { 'app-finder': 'App finder', 'site-check': 'Website check' }[str(b.tool, 20)];
+    const tool = { 'app-finder': 'App finder', 'site-check': 'Website check', landing: 'Landing page' }[str(b.tool, 20)];
     const detail = tool ? `${tool}: ${str(b.tool_result, 300)}` : str(b.query, 200) && `Searched "${str(b.query, 200)}"`;
-    const l = await saveLead({ name: b.name, email: b.email, company: b.company, phone: b.phone, website: str(b.website, 300), message: b.message, product_id: await productId(b.product), ad_id: adRow?.id, source: adRow ? 'ad' : tool ? 'tool' : 'form', source_detail: detail, consent: true });
+    const l = await saveLead({ name: b.name, email: b.email, company: b.company, phone: b.phone, website: str(b.website, 300), message: b.message, product_id: await productId(b.product), ad_id: adRow?.id, source: adRow ? 'ad' : tool === 'Landing page' ? 'landing' : tool ? 'tool' : 'form', source_detail: detail, consent: true });
     if (l) qualify(l).catch((e) => console.error('[qualify]', e.message));
     return { ok: true };
   }));
@@ -263,6 +265,31 @@ export function createApp() {
   api.delete('/ads/:id', h(async (req) => { await q('DELETE FROM ads WHERE id=$1', [id(req)]); return {}; }));
 
   // ── Content ────────────────────────────────────────────────────────
+  // ── Studio: landing pages, ad copy and videos ─────────────────────
+  const studioRow = async (id) => found(await one('SELECT c.*, p.name product, p.slug product_slug, a.name agent, EXISTS (SELECT 1 FROM creative_files f WHERE f.creative_id=c.id) has_footage FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE c.id=$1', [id]));
+  api.get('/studio/options', h(() => ({ kinds: studio.KINDS, aspects: studio.ASPECTS, limits: studio.LIMITS, ai: !!status().ai, footage: !!status().footage, usd_per_second: studio.FOOTAGE_USD_PER_SECOND })));
+  api.get('/studio', h((req) => q(`SELECT c.id, c.kind, c.title, c.status, c.slug, c.footage_status, c.created_at, c.updated_at, p.name product, a.name agent
+    FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE ($1::text IS NULL OR c.kind=$1) ORDER BY c.id DESC LIMIT 200`, [studio.KINDS[req.query.kind] ? req.query.kind : null])));
+  api.post('/studio', h(async (req) => { const c = await studio.make({ kind: str(req.body.kind, 10), productId: Number(req.body.product_id) || 0, brief: str(req.body.brief, 600) }); return { ...(await studioRow(c.id)), made_by: c.made_by }; }));
+  api.get('/studio/:id', h(async (req) => { await studio.checkFootage({ id: id(req) }); return studioRow(id(req)); }));
+  api.put('/studio/:id', h(async (req) => {
+    const c = found(await one('SELECT * FROM creatives WHERE id=$1', [id(req)])); const b = req.body;
+    const next = b.status === 'published' && c.kind === 'page' ? 'published' : b.status === 'draft' || c.kind !== 'page' ? 'draft' : c.status;
+    const d = b.data ? studio.clean(c.kind, b.data) : c.data;
+    if (next === 'published' && !(d.headline && d.sections?.length)) throw bad('Add a headline and at least one section before publishing.');
+    await q('UPDATE creatives SET title=$2, data=$3, status=$4, updated_at=now() WHERE id=$1', [c.id, str(b.title, 120) || c.title, JSON.stringify(d), next]);
+    if (c.kind === 'page' && (next !== c.status || next === 'published')) seo.changed();
+    return studioRow(c.id);
+  }));
+  api.delete('/studio/:id', h(async (req) => { const c = await one('DELETE FROM creatives WHERE id=$1 RETURNING kind,status', [id(req)]); if (c?.kind === 'page' && c.status === 'published') seo.changed(); return {}; }));
+  api.post('/studio/:id/footage', requireAdmin, h(async (req) => { await studio.startFootage(id(req)); return studioRow(id(req)); }));
+  api.get('/studio/:id/footage', h(async (req, res) => { const f = await one('SELECT mime, bytes FROM creative_files WHERE creative_id=$1', [id(req)]); if (!f) throw bad('No footage yet.', 404); res.set('Cache-Control', 'private, max-age=3600').type(f.mime).send(f.bytes); }));
+  api.post('/studio/:id/search-ad', h(async (req) => {
+    const c = found(await one("SELECT * FROM creatives WHERE id=$1 AND kind='ad'", [id(req)])); if (!c.product_id) throw bad('This ad copy has no product.');
+    const g = c.data.google || {}; if (!g.headlines?.length || !g.descriptions?.length) throw bad('Add at least one Google headline and description first.');
+    const p = await one('SELECT keywords FROM products WHERE id=$1', [c.product_id]);
+    return one("INSERT INTO ads (product_id,headline,body,keywords,status) VALUES ($1,$2,$3,$4,'draft') RETURNING *", [c.product_id, g.headlines[0], g.descriptions[0], String(p?.keywords || '').split(/,\s*/).filter(Boolean).slice(0, 12)]);
+  }));
   api.get('/content', h(() => q('SELECT c.*, p.name product, a.name agent FROM content c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id ORDER BY c.id DESC LIMIT 200')));
   api.post('/content', h((req) => { if (!str(req.body.title, 200)) throw bad('Add a title.'); return one('INSERT INTO content (product_id,title,body) VALUES ($1,$2,$3) RETURNING *', [Number(req.body.product_id) || null, str(req.body.title, 200), str(req.body.body, 60000)]); }));
   api.put('/content/:id', h(async (req) => { const c = found(await one('UPDATE content SET title=$2, body=$3, status=$4 WHERE id=$1 RETURNING *', [id(req), str(req.body.title, 200), str(req.body.body, 60000), req.body.status === 'published' ? 'published' : 'draft'])); await indexArticle(c); seo.changed(); return c; }));

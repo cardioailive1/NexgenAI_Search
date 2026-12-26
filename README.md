@@ -21,6 +21,7 @@ If the site build says it needs `API_URL`, set `API_URL` on **nexgenai-search** 
 | Key on nexgenai-search-api | What it turns on |
 |---|---|
 | `NEXGEN_API_KEY` (create it at nexgenaiconsole.com) | Search answers, written emails, articles, the agent builder. `ANTHROPIC_API_KEY` works instead. |
+| `RUNWAY_API_KEY` (optional) | AI footage in Studio. About $0.10 a second at 720p; `DAILY_VIDEO_CLIPS` caps clips a day. |
 | `BRAVE_SEARCH_API_KEY` | The Web tab and the Scout agent. Paid per search; `DAILY_WEB_SEARCHES` caps it. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sending email. Verify your domain in Resend first. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card payments. Point a Stripe webhook at `<API address>/api/hooks/stripe` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`. |
@@ -66,6 +67,16 @@ Scout looks for the people who decide on a purchase, not just the company. Set t
 - A deal's value is what you type on the lead. Without one, it uses the latest quote, else the product's most popular plan. Monthly prices count as twelve months.
 - **Weighted forecast** is each open deal's value times its chance. The chart spreads it by expected close date.
 - Conversion shows the share of leads from the last 180 days that moved from each stage to the next. **Stalled** lists open deals that have not moved for 14 days (changeable).
+
+## Studio: landing pages, ads and videos
+
+**Studio** in the dashboard makes marketing for your own products, from the product facts only: no invented numbers, reviews or claims. The **Studio** agent drafts one of each for the product with the least marketing every week; nothing goes live until you publish it.
+
+- **Landing pages**: headline, sections and a button. **Save and publish** puts it live at `/l/<name>`, in the sitemap and search engines; its form sends leads (source **landing**) with the product attached.
+- **Ad copy** for Google search ads, Meta and LinkedIn, kept within each platform's character limits. **Copy all** for pasting into the ad platforms, or **Use as an ad in our search** to add it to Ads here.
+- **Videos**: a script and storyboard (scenes with words on screen, narration and what we see), downloadable as text; an **animated video** made in the browser from the scenes, with captions, in the brand colours (MP4 in Safari and recent Chrome, WebM elsewhere; no sound); and **AI footage**, a filmed-style clip from a written description through Runway's video API.
+
+AI footage needs `RUNWAY_API_KEY` from dev.runway.com. Runway charges about $0.10 a second at 720p, so an 8-second clip is about $0.80; the button shows the estimate and asks first. Only admins can start a clip, `DAILY_VIDEO_CLIPS` (default 5) caps clips a day, and finished clips are downloaded and kept, because Runway's links expire. The model is set by `RUNWAY_VIDEO_MODEL` (default `gemini_omni_flash_1.1`). Without an AI key, drafts are plain templates made from the product facts.
 
 ## Free tools that bring in leads
 

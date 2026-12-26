@@ -134,3 +134,11 @@ acts.check_site = async (f) => {
     box.querySelector('.scores')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   } finally { btn.disabled = false; btn.textContent = 'Check my site'; }
 };
+
+// ── Landing pages made in Studio ───────────────────────────────────
+export async function landing(slug) {
+  const x = await get(`/public/pages/${encodeURIComponent(slug)}`); const d = x.data; document.title = d.headline.slice(0, 68); describe(d.subhead || x.tagline);
+  show(html`<main class="wrap lp" style="padding-top:28px"><section class="lp-hero"><p class="small mute"><a href="/p/${x.product_slug}">${x.product}</a></p><h1 class="big">${d.headline}</h1>${d.subhead && html`<p class="lead" style="max-width:56ch;margin-top:14px">${d.subhead}</p>`}<p style="margin-top:22px"><a class="btn go" href="#ask">${d.cta_label}</a></p></section>
+    <div class="cols" style="margin-top:44px"><div class="lp-secs">${d.sections.map((x2) => html`<section>${x2.heading && html`<h2>${x2.heading}</h2>`}${x2.body && html`<p>${x2.body}</p>`}</section>`)}</div>
+    <aside class="box" id="ask"><h2>${d.cta_label}</h2><p class="mute small">Tell us about your team and we'll reply by email.</p>${leadForm({ product: x.product_slug, tool: 'landing', result: `/l/${slug}`, button: d.cta_label })}</aside></div></main>`);
+}
