@@ -27,8 +27,8 @@ function logo(cx, x, y, r) {
   cx.beginPath(); cx.arc(x, y, r * 0.22, 0, Math.PI * 2); cx.fillStyle = CYAN; cx.fill(); cx.beginPath(); cx.arc(x, y, r * 0.12, 0, Math.PI * 2); cx.fillStyle = NAVY; cx.fill();
 }
 
-/** The sales agents that work together in NexgenAI, in the order work passes between them. */
-const AGENTS = ['Scout', 'Qualifier', 'Closer', 'Collector'];
+/** NexGen AI's four agents, in the order work passes between them: research, analyse, act, check. */
+const AGENTS = ['Research', 'Analysis', 'Action', 'Quality'];
 const AGENT_CORNERS = [1, 2, 4, 5]; // hexagon corners, clockwise from the top right; the top and bottom keep plain dots
 const HOP = 1.6; // seconds for work to pass from one agent, through the core, to the next
 
@@ -74,35 +74,37 @@ function orb(cx, x, y0, R, t, u) {
     cx.shadowColor = 'rgba(2,211,252,.8)'; cx.shadowBlur = 26 * k * glow; cx.fillStyle = glow > 0.05 ? CYAN : NAVY; cx.globalAlpha = 1;
     cx.beginPath(); cx.arc(ax, ay, r, 0, Math.PI * 2); cx.fill(); cx.shadowBlur = 0; cx.strokeStyle = CYAN; cx.lineWidth = 3 * k; cx.stroke();
     icon(cx, i, ax, ay, 8 * k, glow > 0.05 ? NAVY : CYAN, k);
-    const dx = Math.cos(ang(c)), dy = Math.sin(ang(c)); cx.font = `700 ${Math.max(u * 1.9, 15 * k)}px Archivo, Verdana, sans-serif`;
-    cx.textAlign = dx > 0.3 ? 'left' : dx < -0.3 ? 'right' : 'center'; cx.fillStyle = glow > 0.05 ? CYAN : SOFT;
-    cx.fillText(AGENTS[i], ax + dx * (r + 10 * k), ay + dy * (r + 14 * k));
+    // The name on two lines, "Research" over "Agent", so it stays inside the frame as the hexagon turns.
+    const dx = Math.cos(ang(c)), dy = Math.sin(ang(c)); const fs = Math.max(u * 1.9, 15 * k); const lx = ax + dx * (r + 10 * k), ly = ay + dy * (r + 18 * k);
+    cx.textAlign = dx > 0.3 ? 'left' : dx < -0.3 ? 'right' : 'center';
+    cx.font = `700 ${fs}px Archivo, Verdana, sans-serif`; cx.fillStyle = glow > 0.05 ? CYAN : SOFT; cx.fillText(AGENTS[i], lx, ly - fs * 0.5);
+    cx.font = `500 ${fs * 0.8}px Archivo, Verdana, sans-serif`; cx.fillStyle = glow > 0.05 ? CYAN : STEEL; cx.fillText('Agent', lx, ly + fs * 0.55);
   });
   cx.restore(); cx.textAlign = 'left'; cx.textBaseline = 'middle';
 }
 
-/** A small mark for each agent: a magnifier finds, a star qualifies, a check closes, a dollar collects. */
+/** A small mark for each agent: a magnifier researches, bars analyse, a pencil writes the result, a check reviews it. */
 function icon(cx, i, x, y, r, color, k) {
   cx.save(); cx.strokeStyle = color; cx.fillStyle = color; cx.lineWidth = 2.4 * k; cx.lineCap = 'round'; cx.lineJoin = 'round';
   if (i === 0) { cx.beginPath(); cx.arc(x - r * 0.18, y - r * 0.18, r * 0.58, 0, Math.PI * 2); cx.stroke(); cx.beginPath(); cx.moveTo(x + r * 0.25, y + r * 0.25); cx.lineTo(x + r * 0.8, y + r * 0.8); cx.stroke(); }
-  else if (i === 1) { cx.beginPath(); for (let n = 0; n < 10; n++) { const a = -Math.PI / 2 + n * Math.PI / 5, rr = n % 2 ? r * 0.42 : r; cx[n ? 'lineTo' : 'moveTo'](x + rr * Math.cos(a), y + rr * Math.sin(a)); } cx.closePath(); cx.fill(); }
-  else if (i === 2) { cx.beginPath(); cx.moveTo(x - r * 0.75, y + r * 0.05); cx.lineTo(x - r * 0.2, y + r * 0.6); cx.lineTo(x + r * 0.8, y - r * 0.55); cx.lineWidth = 3 * k; cx.stroke(); }
-  else { cx.font = `800 ${r * 2}px Archivo, Verdana, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('$', x, y + r * 0.1); }
+  else if (i === 1) { [[-0.6, 0.2], [0, -0.35], [0.6, -0.8]].forEach(([bx, top]) => { cx.fillRect(x + bx * r - r * 0.2, y + top * r, r * 0.4, (0.85 - top) * r); }); }
+  else if (i === 2) { cx.beginPath(); cx.moveTo(x - r * 0.7, y + r * 0.7); cx.lineTo(x - r * 0.55, y + r * 0.2); cx.lineTo(x + r * 0.45, y - r * 0.8); cx.lineTo(x + r * 0.8, y - r * 0.45); cx.lineTo(x - r * 0.2, y + r * 0.55); cx.closePath(); cx.lineWidth = 2 * k; cx.stroke(); }
+  else { cx.beginPath(); cx.moveTo(x - r * 0.75, y + r * 0.05); cx.lineTo(x - r * 0.2, y + r * 0.6); cx.lineTo(x + r * 0.8, y - r * 0.55); cx.lineWidth = 3 * k; cx.stroke(); }
   cx.restore();
 }
 
 /** Where the orb and its title sit for each shape, and how much room that leaves the words. */
 function layout(W, H) {
   if (W > H) return { ox: W * 0.75, oy: H * 0.45, R: H * 0.3, textW: W * 0.58, mid: 0.5, cap: { x: W * 0.75, y: H * 0.45 + H * 0.3 + H * 0.075, align: 'center' } };
-  if (H > W) return { ox: W * 0.5, oy: H * 0.24, R: W * 0.29, textW: W, mid: 0.64, cap: { x: W * 0.5, y: H * 0.24 + W * 0.29 + W * 0.09, align: 'center' } };
-  return { ox: W * 0.72, oy: H * 0.29, R: W * 0.18, textW: W, mid: 0.62, cap: { x: W * 0.09, y: H * 0.25, align: 'left' } };
+  if (H > W) return { ox: W * 0.5, oy: H * 0.265, R: W * 0.29, textW: W, mid: 0.65, cap: { x: W * 0.5, y: H * 0.265 + W * 0.29 + W * 0.1, align: 'center' } };
+  return { ox: W * 0.7, oy: H * 0.29, R: W * 0.17, textW: W, mid: 0.62, cap: { x: W * 0.09, y: H * 0.25, align: 'left' } };
 }
 
 /** The title that names the idea: many agents, one system. */
 function caption(cx, L, u) {
   cx.save(); cx.textAlign = L.cap.align; cx.textBaseline = 'middle';
   cx.font = `800 ${u * 2.9}px Archivo, Verdana, sans-serif`; cx.fillStyle = CYAN; cx.fillText('Multi-agent system', L.cap.x, L.cap.y);
-  cx.font = `500 ${u * 2.1}px Archivo, Verdana, sans-serif`; cx.fillStyle = SOFT; cx.fillText('Four AI agents, one sales team', L.cap.x, L.cap.y + u * 3.6);
+  cx.font = `500 ${u * 2.1}px Archivo, Verdana, sans-serif`; cx.fillStyle = SOFT; cx.fillText('Four AI agents. One finished result.', L.cap.x, L.cap.y + u * 3.6);
   cx.restore();
 }
 
