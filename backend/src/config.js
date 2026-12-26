@@ -11,6 +11,7 @@ export const cfg = {
   anthropicKey: (env.ANTHROPIC_API_KEY || '').trim(), anthropicModel: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
   braveKey: (env.BRAVE_SEARCH_API_KEY || '').trim(),
   runwayKey: (env.RUNWAY_API_KEY || '').trim(), runwayModel: (env.RUNWAY_VIDEO_MODEL || 'gemini_omni_flash_1.1').trim(), dailyVideoClips: Number(env.DAILY_VIDEO_CLIPS) || 5,
+  runwayVoiceModel: (env.RUNWAY_VOICE_MODEL || 'eleven_v4_turbo').trim(), dailyVoiceovers: Number(env.DAILY_VOICEOVERS) || 30,
   resendKey: (env.RESEND_API_KEY || '').trim(), emailFrom: (env.EMAIL_FROM || '').trim(), replyTo: (env.EMAIL_REPLY_TO || '').trim(),
   stripeKey: (env.STRIPE_SECRET_KEY || '').trim(), stripeWebhookSecret: (env.STRIPE_WEBHOOK_SECRET || '').trim(),
   webhookKey: (env.WEBHOOK_KEY || '').trim(),

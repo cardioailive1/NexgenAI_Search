@@ -5,7 +5,7 @@ import http from 'node:http';
 import dns from 'node:dns';
 const realLookup = dns.lookup; dns.lookup = (h, o, cb) => h === 'harborlaw.test' ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : realLookup(h, o, cb);
 Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL || 'postgres://pgt@localhost:5544/t', NODE_ENV: 'test', ADMIN_EMAIL: 'boss@corverxis.test', ADMIN_PASSWORD: 'correct-horse-battery', APP_URL: 'https://search.test',
-  ALLOW_PRIVATE_FETCH: 'true', BRAVE_SEARCH_API_KEY: 'k', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@corverxis.test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', WEBHOOK_KEY: 'hook', NEXGEN_API_KEY: '', ANTHROPIC_API_KEY: '', RUNWAY_API_KEY: 'rk', DAILY_VIDEO_CLIPS: '2' });
+  ALLOW_PRIVATE_FETCH: 'true', BRAVE_SEARCH_API_KEY: 'k', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@corverxis.test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', WEBHOOK_KEY: 'hook', NEXGEN_API_KEY: '', ANTHROPIC_API_KEY: '', RUNWAY_API_KEY: 'rk', DAILY_VIDEO_CLIPS: '2', DAILY_VOICEOVERS: '2' });
 
 const { q, one, migrate, saveSettings, pool } = await import('../src/db.js');
 await q('DROP SCHEMA public CASCADE'); await q('CREATE SCHEMA public');
@@ -18,11 +18,14 @@ const { stripe } = await import('../src/billing.js');
 const { isPrivate, robotsAllows } = await import('../src/fetchpage.js');
 const { createApp } = await import('../src/app.js');
 
-const runway = { started: [], checks: 0 }; const realFetch = fetch; const mails = []; let web = []; let mailFail = null;
+const runway = { started: [], checks: 0, speech: [] }; const realFetch = fetch; const mails = []; let web = []; let mailFail = null;
 globalThis.fetch = async (u, o) => {
   if (String(u).startsWith('https://api.resend.com')) { if (mailFail) return new Response(JSON.stringify({ message: 'x' }), { status: mailFail }); mails.push(JSON.parse(o.body)); return new Response('{"id":"1"}'); }
   if (String(u).startsWith('https://api.search.brave.com')) return new Response(JSON.stringify({ web: { results: web } }));
   if (String(u) === 'https://api.dev.runwayml.com/v1/text_to_video') { runway.started.push(JSON.parse(o.body)); return new Response(JSON.stringify({ id: `task${runway.started.length}` })); }
+  if (String(u) === 'https://api.dev.runwayml.com/v1/text_to_speech') { runway.speech.push(JSON.parse(o.body)); return new Response(JSON.stringify({ id: `tts${runway.speech.length}` })); }
+  if (String(u).startsWith('https://api.dev.runwayml.com/v1/tasks/tts')) { const t = String(u).split('/').pop(); return new Response(JSON.stringify({ status: 'SUCCEEDED', output: [`https://cdn.runway.test/${t}.mp3`] })); }
+  if (/^https:\/\/cdn\.runway\.test\/tts\d+\.mp3$/.test(String(u))) return new Response(Buffer.concat([Buffer.from('ID3'), Buffer.alloc(20, 1)]), { headers: { 'content-type': 'audio/mpeg' } });
   if (String(u).startsWith('https://api.dev.runwayml.com/v1/tasks/')) { runway.checks++; return new Response(JSON.stringify(runway.checks < 2 ? { status: 'RUNNING' } : { status: 'SUCCEEDED', output: ['https://cdn.runway.test/clip.mp4'] })); }
   if (String(u) === 'https://cdn.runway.test/clip.mp4') return new Response(Buffer.from('fake-mp4-bytes'), { headers: { 'content-type': 'video/mp4' } });
   return realFetch(u, o);
@@ -306,4 +309,31 @@ test('studio: landing pages, ad copy, video plans, publishing, search ads and AI
 
   const r = await skill('studio'); assert.match(r.summary, /Drafted 3/); assert.equal((await one('SELECT count(*)::int n FROM creatives WHERE agent_id IS NOT NULL')).n, 3);
   assert.equal((await call('DELETE', `/api/studio/${pg.id}`)).status, 200); assert.equal((await call('GET', `/api/public/pages/${pg.slug}`, null, false)).status, 404);
+});
+
+test('studio sound: voice-over through Runway, music uploads and the daily limit', async () => {
+  const p = await one('SELECT id FROM products ORDER BY id LIMIT 1');
+  const vid = (await call('POST', '/api/studio', { kind: 'video', product_id: p.id })).data; const lines = vid.data.scenes.filter((x) => x.narration).length;
+  assert.ok(lines >= 2); assert.equal(vid.data.voice, 'Maya'); assert.equal(vid.data.music_volume, 0.3); assert.deepEqual(vid.voice_lines, []);
+
+  const made = (await call('POST', `/api/studio/${vid.id}/voice`, { voice: 'James' })).data;
+  assert.equal(made.voice_lines.length, lines); assert.equal(made.data.voice, 'James'); assert.equal(runway.speech.length, lines);
+  assert.equal(runway.speech[0].model, 'eleven_v4_turbo'); assert.deepEqual(runway.speech[0].voice, { type: 'runway-preset', presetId: 'James' });
+  assert.equal(runway.speech[0].promptText, vid.data.scenes[0].narration); assert.equal(runway.speech[1].previousText, vid.data.scenes[0].narration, 'lines flow into each other');
+  const a = await realFetch(`${base}/api/studio/${vid.id}/voice/0`, { headers: { authorization: `Bearer ${token}` } }); assert.equal(a.status, 200); assert.equal(a.headers.get('content-type'), 'audio/mpeg');
+  assert.equal((await realFetch(`${base}/api/studio/${vid.id}/voice/0`)).status, 401, 'voice files are private');
+  assert.equal((await call('POST', `/api/studio/${vid.id}/voice`, { voice: 'Nobody' })).data.data.voice, 'James', 'unknown voices fall back');
+  assert.equal((await call('POST', `/api/studio/${vid.id}/voice`)).status, 429, 'daily voice-over limit');
+  assert.equal((await call('DELETE', `/api/studio/${vid.id}/voice`)).data.voice_lines.length, 0);
+
+  const up = (body, q = 'licensed=yes&name=Calm%20piano.mp3') => realFetch(`${base}/api/studio/music?${q}`, { method: 'POST', headers: { 'content-type': 'audio/mpeg', authorization: `Bearer ${token}` }, body }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(40, 2)]);
+  assert.equal((await up(mp3, 'name=x.mp3')).status, 400, 'licence must be confirmed');
+  assert.equal((await up(Buffer.from('<html>not audio</html>'))).status, 400, 'only audio');
+  const t = await up(mp3); assert.equal(t.status, 200); assert.equal(t.data.name, 'Calm piano'); assert.equal(t.data.mime, 'audio/mpeg');
+  assert.equal((await call('GET', '/api/studio/music')).data[0].id, t.data.id, 'the music list is not read as a video id');
+  const saved = (await call('PUT', `/api/studio/${vid.id}`, { data: { ...vid.data, music_id: t.data.id, music_volume: '0.5' } })).data; assert.equal(saved.data.music_id, t.data.id); assert.equal(saved.data.music_volume, 0.5);
+  assert.equal((await call('PUT', `/api/studio/${vid.id}`, { data: { ...vid.data, music_volume: 9 } })).data.data.music_volume, 0.3, 'volume stays in range');
+  const f = await realFetch(`${base}/api/studio/music/${t.data.id}`, { headers: { authorization: `Bearer ${token}` } }); assert.equal(Buffer.from(await f.arrayBuffer()).length, mp3.length);
+  assert.equal((await call('DELETE', `/api/studio/music/${t.data.id}`)).status, 200); assert.equal((await call('GET', '/api/studio/music')).data.length, 0);
 });

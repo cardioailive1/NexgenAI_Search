@@ -167,3 +167,11 @@ CREATE INDEX IF NOT EXISTS creatives_kind ON creatives (kind, id DESC);
 CREATE TABLE IF NOT EXISTS creative_files (
   creative_id int PRIMARY KEY REFERENCES creatives(id) ON DELETE CASCADE, mime text NOT NULL, bytes bytea NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now());
+-- Voice-over for a video: one spoken line per scene, with the words it was made from, so a changed line shows as out of date.
+CREATE TABLE IF NOT EXISTS creative_voice (
+  creative_id int NOT NULL REFERENCES creatives(id) ON DELETE CASCADE, scene int NOT NULL, narration text NOT NULL, voice text NOT NULL,
+  mime text NOT NULL, bytes bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (creative_id, scene));
+-- Background music the team uploads for videos. Only music they own or have a licence for.
+CREATE TABLE IF NOT EXISTS music_tracks (
+  id serial PRIMARY KEY, name text NOT NULL, mime text NOT NULL, bytes bytea NOT NULL, size int NOT NULL,
+  uploaded_by int REFERENCES users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
