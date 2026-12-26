@@ -30,6 +30,7 @@ const DEFAULTS = {
   reminder_days: [-3, 0, 3, 7, 14, 21], escalate_after_days: 30,
   stage_probability: { new: 5, qualified: 10, contacted: 20, engaged: 40, proposal: 60 }, stale_days: 14,
   buyer_roles: ['CEO', 'CFO', 'Director', 'Administrator'],
+  ai_training: true, indexnow_key: '', indexnow_last: null,
 };
 export async function settings() {
   const s = { ...DEFAULTS };

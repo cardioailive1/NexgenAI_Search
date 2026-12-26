@@ -13,6 +13,8 @@ if (api) {
     const s = await r.json(); const tpl = readFileSync(at('dist/index.html'), 'utf8');
     for (const p of s.pages) { const f = p.path === '/' ? 'dist/index.html' : `dist${p.path}/index.html`; mkdirSync(at(f.replace(/[^/]+$/, '')), { recursive: true }); writeFileSync(at(f), inject(tpl, p)); }
 writeFileSync(at('dist/sitemap.xml'), s.sitemap); writeFileSync(at('dist/robots.txt'), s.robots);
+    if (s.llms) writeFileSync(at('dist/llms.txt'), s.llms);
+    if (/^[a-f0-9]{32}$/.test(s.indexnow_key || '')) writeFileSync(at(`dist/${s.indexnow_key}.txt`), s.indexnow_key);
     console.log(`Search pages: ${s.pages.length} written`);
   } catch (e) { console.warn(`Search pages skipped (${e.message}). They are added on the next build once the API is live.`); }
 }

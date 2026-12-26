@@ -221,3 +221,23 @@ test('buyer roles: titles, priorities and published emails', async () => {
   assert.equal((await call('PUT', '/api/settings', { reminder_days: [-30371421] })).status, 400);
   assert.deepEqual((await call('PUT', '/api/settings', { reminder_days: [7, -3, 0, 3, 14, 21] })).data.reminder_days, [-3, 0, 3, 7, 14, 21]);
 });
+
+test('AI search: named crawler rules, llms.txt, IndexNow key and product questions', async () => {
+  const seo = await import('../src/seo.js'); const { notify } = await import('../src/aisearch.js');
+  let r = await seo.robots(true);
+  for (const bot of ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'GPTBot']) assert.match(r, new RegExp(`^User-agent: ${bot}$`, 'm'));
+  for (const ua of ['OAI-SearchBot/1.4', 'Claude-SearchBot/1.0', 'PerplexityBot', 'GPTBot/1.2', 'SomeOtherBot']) {
+    assert.ok(robotsAllows(r, '/p/nexgen-legal', ua), `${ua} may read product pages`); assert.ok(!robotsAllows(r, '/app/leads', ua), `${ua} stays out of the dashboard`); assert.ok(!robotsAllows(r, '/pay/x', ua));
+  }
+  assert.equal((await call('PUT', '/api/settings', { ai_training: false })).status, 200); r = await seo.robots(true);
+  assert.ok(!robotsAllows(r, '/p/nexgen-legal', 'GPTBot/1.2'), 'training crawlers shut out'); assert.ok(!robotsAllows(r, '/', 'ClaudeBot'));
+  assert.ok(robotsAllows(r, '/p/nexgen-legal', 'OAI-SearchBot/1.4'), 'AI search still allowed'); assert.ok(robotsAllows(r, '/p/nexgen-legal', 'Claude-User'));
+  await call('PUT', '/api/settings', { ai_training: true });
+  const l = await (await realFetch(`${base}/llms.txt`)).text(); assert.match(l, /^# NexgenAI by Corverxis Technologies/); assert.match(l, /- \[NexGen Legal\]\(https:\/\/search\.test\/p\/nexgen-legal\): /); assert.ok(!/<script>alert/.test(l));
+  const all = (await call('GET', '/api/public/seo', null, false)).data; assert.match(all.indexnow_key, /^[a-f0-9]{32}$/); assert.match(all.llms, /## Products/);
+  assert.equal(await (await realFetch(`${base}/${all.indexnow_key}.txt`)).text(), all.indexnow_key); assert.equal((await realFetch(`${base}/${'0'.repeat(32)}.txt`)).status, 404);
+  const pr = await seo.page('/p/nexgen-legal'); const g = JSON.parse(pr.head.match(/ld\+json">(.*?)<\/script>/)[1])['@graph'];
+  const faq = g.find((x) => x['@type'] === 'FAQPage'); assert.equal(faq.mainEntity[0].name, 'What is NexGen Legal?'); assert.match(faq.mainEntity[1].acceptedAnswer.text, /\$49 a month/); assert.match(pr.body, /<h3>How much does NexGen Legal cost\?<\/h3>/);
+  assert.match((await call('POST', '/api/search-engines/notify', {})).data.why || '', /not a public https address|Accepted|Received|Could not reach|Answered|Key not found|Rejected|matched|Too many/);
+  assert.equal((await notify(['http://elsewhere.test/'])).ok, false);
+});

@@ -47,7 +47,7 @@ export function get(url, { hops = 4, maxBytes = 1_500_000, timeout = 15_000 } = 
 
 const robotsCache = new Map();
 /** Follows robots.txt: longest matching rule wins, our own group before "*". */
-export function robotsAllows(txt, path) {
+export function robotsAllows(txt, path, ua = 'nexgenaisearchbot') {
   const groups = {}; let agents = []; let inRules = false;
   for (const raw of txt.split(/\r?\n/)) {
     const m = raw.replace(/#.*/, '').match(/^\s*([a-z-]+)\s*:\s*(.*?)\s*$/i);
@@ -56,7 +56,7 @@ export function robotsAllows(txt, path) {
     if (k === 'user-agent') { if (inRules) { agents = []; inRules = false; } agents.push(m[2].toLowerCase()); }
     else if (k === 'allow' || k === 'disallow') { inRules = true; for (const a of agents) (groups[a] ||= []).push([k === 'allow', m[2]]); }
   }
-  const mine = Object.keys(groups).find((a) => a !== '*' && 'nexgenaisearchbot'.includes(a));
+  const mine = Object.keys(groups).find((a) => a !== '*' && ua.toLowerCase().includes(a));
   let best = [true, ''];
   for (const [ok, p] of groups[mine] || groups['*'] || []) {
     if (!p) continue;
