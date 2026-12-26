@@ -32,7 +32,7 @@ const run = {
   /** Finds companies on the open web and reads their public contact page. */
   async scout(agent, note) {
     if (!cfg.braveKey) throw new NeedsSetup('Add BRAVE_SEARCH_API_KEY so this agent can search the web.');
-    const products = agent.product_id ? [await productOf(agent.product_id)] : await q('SELECT * FROM products WHERE active ORDER BY sort');
+    const products = agent.product_id ? [await productOf(agent.product_id)] : await q("SELECT * FROM products WHERE active AND status='available' ORDER BY sort");
     const { n: runs } = await one('SELECT count(*)::int n FROM agent_runs WHERE agent_id=$1', [agent.id]);
     const p = products[runs % products.length]; if (!p) throw new NeedsSetup('Add a product first.');
     let queries = (agent.config.queries || []).filter(Boolean); const place = agent.config.location || '';
@@ -122,7 +122,7 @@ const run = {
     for (const l of waiting) {
       const p = await fallbackProduct(l, agent);
       const text = await ask({ maxTokens: 500, system: `You answer a prospect's email for Corverxis Technologies. ${RULES}\nUnder 130 words. Answer their question from the facts; if the facts don't cover it, say a colleague will confirm. Never promise a discount or custom terms. Sign off as "${from}". Return only the email body.`,
-        prompt: `Product facts:\n${facts(p) || (await q('SELECT name, tagline FROM products WHERE active')).map((x) => `${x.name}: ${x.tagline}`).join('\n')}\nGuidance from the owner: ${agent.instructions || 'none'}\n${data('their email', l.inbound)}` }).catch((e) => { note(e.message); return null; });
+        prompt: `Product facts:\n${facts(p) || (await q("SELECT name, tagline FROM products WHERE active AND status='available'")).map((x) => `${x.name}: ${x.tagline}`).join('\n')}\nGuidance from the owner: ${agent.instructions || 'none'}\n${data('their email', l.inbound)}` }).catch((e) => { note(e.message); return null; });
       if (!text) { await addTask(`reply-${l.id}-${new Date().toISOString().slice(0, 10)}`, `Reply to ${l.name || l.company || l.email}`, `/app/leads?id=${l.id}`); continue; }
       await propose({ lead: l, agent, kind: 'reply', subject: /^re:/i.test(l.insubject) ? l.insubject : `Re: ${l.insubject || p?.name || 'your message'}`, body: text });
       replies++; note(`Wrote a reply to ${l.name || l.email}`);
@@ -151,7 +151,7 @@ const run = {
 
   async ads(agent, note) {
     let made = 0, paused = 0; const live = agent.autonomy === 'auto';
-    for (const p of await q('SELECT * FROM products WHERE active AND ($1::int IS NULL OR id=$1) ORDER BY sort', [agent.product_id])) {
+    for (const p of await q("SELECT * FROM products WHERE active AND ($1::int IS NOT NULL AND id=$1 OR $1::int IS NULL AND status='available') ORDER BY sort", [agent.product_id])) {
       const mine = await q("SELECT * FROM ads WHERE product_id=$1 AND status<>'paused'", [p.id]);
       for (const a of mine.filter((x) => x.status === 'active' && x.impressions >= 300 && x.clicks / x.impressions < 0.005)) {
         if (live) { await q("UPDATE ads SET status='paused', note='Paused by agent: under 0.5% click rate' WHERE id=$1", [a.id]); paused++; } else await addTask(`ad-${a.id}`, `Ad "${a.headline}" gets few clicks. Pause it?`, '/app/ads');
@@ -185,7 +185,7 @@ const run = {
 
   async content(agent, note) {
     if (!status().ai) throw new NeedsSetup('Add a NexGen or Claude key so this agent can write.');
-    const p = (await productOf(agent.product_id)) || await one('SELECT p.* FROM products p WHERE active ORDER BY (SELECT count(*) FROM content c WHERE c.product_id=p.id), sort LIMIT 1');
+    const p = (await productOf(agent.product_id)) || await one("SELECT p.* FROM products p WHERE active AND status='available' ORDER BY (SELECT count(*) FROM content c WHERE c.product_id=p.id), sort LIMIT 1");
     if (!p) throw new NeedsSetup('Add a product first.');
     const asked = await q("SELECT q FROM search_log WHERE created_at > now()-interval '30 days' GROUP BY q ORDER BY count(*) DESC LIMIT 15");
     const had = await q('SELECT title FROM content WHERE product_id=$1 ORDER BY id DESC LIMIT 15', [p.id]);
@@ -199,7 +199,7 @@ const run = {
 
   async studio(agent, note) {
     const kinds = (Array.isArray(agent.config.kinds) && agent.config.kinds.length ? agent.config.kinds : ['page', 'ad', 'video']).filter((k) => studio.KINDS[k]);
-    const p = (await productOf(agent.product_id)) || await one("SELECT p.* FROM products p WHERE active ORDER BY (SELECT count(*) FROM creatives c WHERE c.product_id=p.id), sort LIMIT 1");
+    const p = (await productOf(agent.product_id)) || await one("SELECT p.* FROM products p WHERE active AND status='available' ORDER BY (SELECT count(*) FROM creatives c WHERE c.product_id=p.id), sort LIMIT 1");
     if (!p) throw new NeedsSetup('Add a product first.');
     for (const kind of kinds) { const c = await studio.make({ kind, productId: p.id, brief: agent.instructions, agentId: agent.id }); note(`Drafted ${studio.KINDS[kind].toLowerCase()} for ${p.name}${c.made_by === 'template' ? ' (from a template; add an AI key for better copy)' : ''}`); }
     await addTask(`studio-${new Date().toISOString().slice(0, 10)}`, `Review new drafts in Studio for ${p.name}`, '/app/studio');
@@ -261,7 +261,7 @@ const GUESS = [['collect', /invoice|payment|overdue|collect|paid/i, 180], ['ads'
   ['outreach', /email|outreach|follow.?up|contact|nurture/i, 60], ['qualify', /qualif|score|rank/i, 15], ['content', /blog|article|post|write|content|newsletter/i, 1440], ['scout', /find|lead|prospect|search for|compan/i, 360], ['research', /research|report|monitor|competitor|track/i, 1440], ['index', /index|crawl/i, 1440]];
 /** Turns "find dental clinics in Ohio for NexGen Life" into a ready-to-review agent. */
 export async function planAgent(text) {
-  const products = await q('SELECT id, slug, name FROM products WHERE active');
+  const products = await q("SELECT id, slug, name FROM products WHERE active AND status='available'");
   const j = await askJson({ maxTokens: 500, system: `You configure a sales agent from a description. Skills: scout (find companies on the web), qualify (score leads), outreach (first email and follow-ups), closer (answer replies, quotes), collect (invoices and reminders), ads (write search ads), content (write articles), research (write reports), index (refresh the search index).
 Return {"name": "2-3 words", "skill": "...", "product": "slug or null", "instructions": "guidance in plain words", "interval_minutes": integer, "config": {}}. For scout, config is {"queries": [up to 6 web searches that find company websites], "location": "", "icp_keywords": [words found on matching sites], "roles": [job titles of the buyers to find, most important first, only if the description names them]}.`,
     prompt: `Products: ${products.map((p) => `${p.slug} (${p.name})`).join(', ')}\n${data('description', text)}` });

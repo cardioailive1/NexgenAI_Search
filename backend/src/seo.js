@@ -8,6 +8,8 @@ const abs = (p) => `${cfg.appUrl}${p}`;
 const clip = (s, n = 158) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length <= n ? s : `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…`; };
 const usd = (c, cur = 'usd') => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, ...(c % 100 === 0 && { maximumFractionDigits: 0 }) }).format(c / 100);
 const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
+/** Plain words for products that are not on sale yet, used wherever a price would go. */
+export const STATUS_NOTE = { soon: 'Not available yet: hosting soon. No price has been set.', research: 'In research and not released, so it cannot be used or bought yet.' };
 export const PRIVATE = /^\/(app|login|quote|pay|unsubscribe)(\/|$)/;
 const ORG = { '@type': 'Organization', '@id': 'https://www.corverxis.com/#org', name: 'Corverxis Technologies', url: 'https://www.corverxis.com', logo: abs('/logo.svg'), description: 'AI engineering and consulting' };
 const top = `<header class="top"><a class="brand" href="/"><img src="/logo.svg" alt="">NexgenAI Search</a></header>`;
@@ -60,13 +62,13 @@ export async function page(rawPath) {
       const paid = p.plans.filter((x) => x.amount_cents >= 0);
       const app = { '@type': 'SoftwareApplication', name: p.name, description: p.description || p.tagline, applicationCategory: 'BusinessApplication', operatingSystem: 'Web', url: abs(path), publisher: { '@id': ORG['@id'] },
         ...(p.url && { sameAs: p.url }), ...(p.features.length && { featureList: p.features }),
-        ...(paid.length && { offers: paid.map((x) => ({ '@type': 'Offer', name: `${x.name} plan`, price: (x.amount_cents / 100).toFixed(2), priceCurrency: 'USD', url: abs(path), ...(x.interval === 'month' && { priceSpecification: { '@type': 'UnitPriceSpecification', price: (x.amount_cents / 100).toFixed(2), priceCurrency: 'USD', unitCode: 'MON', referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MON' } } }) })) }) };
+        ...(paid.length && p.status === 'available' && { offers: paid.map((x) => ({ '@type': 'Offer', name: `${x.name} plan`, price: (x.amount_cents / 100).toFixed(2), priceCurrency: 'USD', url: abs(path), ...(x.interval === 'month' && { priceSpecification: { '@type': 'UnitPriceSpecification', price: (x.amount_cents / 100).toFixed(2), priceCurrency: 'USD', unitCode: 'MON', referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MON' } } }) })) }) };
       const faq = [[`What is ${p.name}?`, `${p.name} is ${p.tagline.charAt(0).toLowerCase()}${p.tagline.slice(1).replace(/\.$/, '')}, from Corverxis Technologies. ${p.description}`.trim()],
-        [`How much does ${p.name} cost?`, paid.length ? paid.map((x) => `${x.name}: ${x.amount_cents ? usd(x.amount_cents) + (x.interval === 'month' ? ' a month' : '') : 'free'}`).join('; ') + '.' : 'Ask Corverxis for a price.'],
+        [`How much does ${p.name} cost?`, STATUS_NOTE[p.status] ? STATUS_NOTE[p.status] : paid.length ? paid.map((x) => `${x.name}: ${x.amount_cents ? usd(x.amount_cents) + (x.interval === 'month' ? ' a month' : '') : 'free'}`).join('; ') + '.' : 'Ask Corverxis for a price.'],
         ...(p.features.length ? [[`What can ${p.name} do?`, p.features.join('. ').replace(/\.?$/, '.')]] : [])];
       return { status: 200, head: head({ title: `${p.name}: ${p.tagline}`.length <= 68 ? `${p.name}: ${p.tagline}` : `${p.name} by Corverxis | NexgenAI Search`, description: clip(`${p.tagline}. ${p.description} ${from(p)}.`), path, type: 'product', data: [
           { '@context': 'https://schema.org', '@graph': [ORG, app, { '@type': 'FAQPage', mainEntity: faq.map(([q1, a1]) => ({ '@type': 'Question', name: q1, acceptedAnswer: { '@type': 'Answer', text: a1 } })) }, { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'NexgenAI Search', item: abs('/') }, { '@type': 'ListItem', position: 2, name: p.name, item: abs(path) }] }] }] }),
-        body: `${top}<main class="wrap"><nav class="small mute"><a href="/">All products</a></nav><h1 class="big">${esc(p.name)}</h1><p style="font-size:21px;margin:18px 0">${esc(p.tagline)}</p><p>${esc(p.description)}</p><ul class="feat">${p.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+        body: `${top}<main class="wrap"><nav class="small mute"><a href="/">All products</a></nav><h1 class="big">${esc(p.name)}</h1><p style="font-size:21px;margin:18px 0">${esc(p.tagline)}</p>${STATUS_NOTE[p.status] ? `<p><strong>${esc(STATUS_NOTE[p.status])}</strong></p>` : ''}<p>${esc(p.description)}</p><ul class="feat">${p.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
           ${paid.length ? `<h2>Plans</h2><ul>${paid.map((x) => `<li>${esc(x.name)}: ${x.amount_cents ? esc(usd(x.amount_cents)) + (x.interval === 'month' ? ' a month' : '') : 'Free'}</li>`).join('')}</ul>` : ''}${p.url ? `<p><a href="${esc(p.url)}">Open ${esc(p.name)}</a></p>` : ''}<h2>Questions</h2>${faq.map(([q1, a1]) => `<h3>${esc(q1)}</h3><p>${esc(a1)}</p>`).join('')}</main>${foot}` };
     }
   }
@@ -104,12 +106,12 @@ export async function publicUrls() {
 
 /** llms.txt: a plain summary of who we are and what we offer, with links, for AI tools that read it. */
 export async function llms() {
-  const ps = await q('SELECT slug,name,tagline,description,plans FROM products WHERE active ORDER BY sort, id');
+  const ps = await q('SELECT slug,name,tagline,description,plans,status FROM products WHERE active ORDER BY sort, id');
   const arts = await q("SELECT id,title FROM content WHERE status='published' ORDER BY created_at DESC LIMIT 50");
   const one1 = (t) => String(t || '').replace(/[<>]/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim(); // plain Markdown, never markup
   return [`# NexgenAI by Corverxis Technologies`, '',
-    `> Corverxis Technologies is an AI engineering and consulting company. It builds the Nexgen family of enterprise AI applications${ps.length ? `, ${ps.length} in all,` : ''} on its NexGen models, and NexgenAI Search helps people find the right one for the job and see what it costs.`, '',
-    `## Products`, '', ...ps.map((p) => `- [${one1(p.name)}](${abs(`/p/${p.slug}`)}): ${one1(p.tagline)}. ${one1(from(p))}.`), '',
+    `> Corverxis Technologies is an AI engineering and consulting company. It builds the Nexgen family of enterprise AI applications on its own NexGen models, and NexgenAI Search helps people find the right one for the job and see what it costs.`, '',
+    `## Products`, '', ...ps.map((p) => `- [${one1(p.name)}](${abs(`/p/${p.slug}`)}): ${one1(p.tagline)}. ${STATUS_NOTE[p.status] || one1(from(p)) + '.'}`), '',
     ...(arts.length ? ['## Articles', '', ...arts.map((a) => `- [${one1(a.title)}](${abs(`/a/${a.id}`)})`), ''] : []),
     '## Free tools', '', ...Object.entries(TOOL_PAGES).filter(([k]) => k !== '/tools').map(([k, t]) => `- [${t.h1}](${abs(k)}): ${t.description}`), '', `## Company`, '', `- [Corverxis Technologies](https://www.corverxis.com): AI engineering and consulting`, `- [NexGen Console](https://www.nexgenaiconsole.com): use the NexGen models and build agents`, `- [Search every product](${abs('/')})`, ''].join('\n');
 }

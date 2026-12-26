@@ -369,3 +369,16 @@ test('studio: landing pages get full text and a video that shows once the page i
   assert.equal((await call('DELETE', `/api/studio/media/${m.id}`)).status, 400, 'a video on a live page is kept');
   await call('PUT', `/api/studio/${pg.id}`, { data: { ...pg.data, video_id: null } }); assert.equal((await call('DELETE', `/api/studio/media/${m.id}`)).status, 200);
 });
+
+test('products: the NexGen models are listed with honest status, and only available ones are offered', async () => {
+  const list = (await call('GET', '/api/public/products', null, false)).data; const by = Object.fromEntries(list.map((p) => [p.slug, p]));
+  for (const [slug, status] of [['nexgen-flash', 'available'], ['nexgen-pro', 'available'], ['nexgen-ultra', 'soon'], ['axiom-series', 'research']]) assert.equal(by[slug]?.status, status, slug);
+  const all = JSON.stringify(await q("SELECT * FROM products WHERE slug IN ('nexgen-flash','nexgen-pro','nexgen-ultra','axiom-series')"));
+  assert.doesNotMatch(all, /qwen/i, 'no base model names in public copy'); assert.doesNotMatch(all, /1\.8T|trillion/i, 'the 1.8T design is left out'); assert.doesNotMatch(all, /\btrained\b/i, 'Axiom is described by its status');
+  const page = await realFetch(`${base}/p/axiom-series`).then((r) => r.text()); assert.match(page, /In research and not released/); assert.doesNotMatch(page, /Ask Corverxis for a price/);
+  const llms = await realFetch(`${base}/llms.txt`).then((r) => r.text()); assert.match(llms, /NexGen Ultra.*Not available yet: hosting soon/);
+  const f = (await call('POST', '/api/public/tools/app-finder', { business: 'We want a multimodal voice model with mixture of experts built from scratch', goal: 'build', size: 'small' }, false)).data;
+  assert.ok(!(f.picks || f.apps || []).some((x) => ['nexgen-ultra', 'axiom-series'].includes(x.slug)), 'the app finder only suggests products on sale');
+  await q("DELETE FROM products WHERE slug='axiom-series'"); const { seed } = await import('../src/seed.js'); await seed();
+  assert.equal((await one("SELECT count(*)::int n FROM products WHERE slug='axiom-series'")).n, 0, 'a deleted product stays deleted');
+});

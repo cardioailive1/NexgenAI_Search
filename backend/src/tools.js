@@ -26,7 +26,7 @@ export const SIZES = ['Just me', '2 to 10 people', '11 to 50 people', '51 to 250
 export async function findApps({ business, goal, size }) {
   const about = s(business, 600); const g = GOALS[goal];
   if (about.length < 3 && !g) throw Object.assign(new Error('Tell us a little about your business.'), { status: 400, expose: true });
-  const products = await q('SELECT id,slug,name,tagline,description,keywords,plans FROM products WHERE active ORDER BY sort, id');
+  const products = await q("SELECT id,slug,name,tagline,description,keywords,plans FROM products WHERE active AND status='available' ORDER BY sort, id");
   const bySlug = new Map(products.map((p) => [p.slug, p]));
   const score = new Map();
   for (const [text, weight] of [[about, 2], [g?.words, 1], [`${about} ${g?.words || ''}`, 1]]) {

@@ -68,8 +68,8 @@ export function createApp() {
 
   // ── Public: search ─────────────────────────────────────────────────
   const pub = express.Router(); app.use('/api/public', pub);
-  pub.get('/products', h(() => q('SELECT slug,name,tagline,keywords,plans FROM products WHERE active ORDER BY sort, id')));
-  pub.get('/products/:slug', h(async (req) => found(await one('SELECT slug,name,tagline,description,features,url,plans FROM products WHERE slug=$1 AND active', [req.params.slug]))));
+  pub.get('/products', h(() => q('SELECT slug,name,tagline,keywords,plans,status FROM products WHERE active ORDER BY sort, id')));
+  pub.get('/products/:slug', h(async (req) => found(await one('SELECT slug,name,tagline,description,features,url,plans,status FROM products WHERE slug=$1 AND active', [req.params.slug]))));
   pub.get('/articles/:id', h(async (req) => found(await one("SELECT c.id,c.title,c.body,c.created_at,p.name product,p.slug FROM content c LEFT JOIN products p ON p.id=c.product_id WHERE c.id=$1 AND c.status='published'", [id(req)]))));
   pub.get('/seo', limit(30), h(() => seo.all()));
   pub.get('/media/:id', h(async (req, res) => { const f = await studio.publicMedia(Number(req.params.id) || 0); if (!f) throw bad('Video not found.', 404); sendMedia(req, res, f, 'public, max-age=86400'); }));
@@ -339,15 +339,15 @@ export function createApp() {
   const productVals = (b) => {
     if (!str(b.name, 100)) throw bad('A product needs a name.');
     const plans = (Array.isArray(b.plans) ? b.plans : []).slice(0, 10).map((p) => ({ name: str(p.name, 60), amount_cents: Math.max(0, Math.round(Number(p.amount_cents)) || 0), interval: p.interval === 'once' ? 'once' : 'month', ...(p.popular && { popular: true }) })).filter((p) => p.name);
-    return [str(b.name, 100), str(b.tagline, 200), str(b.description, 3000), JSON.stringify((Array.isArray(b.features) ? b.features : []).map((f) => str(f, 200)).filter(Boolean).slice(0, 20)), str(b.keywords, 1000), str(b.ideal_customer, 1000), url(b.url), JSON.stringify(plans), b.active !== false, Number(b.sort) || 100];
+    return [str(b.name, 100), str(b.tagline, 200), str(b.description, 3000), JSON.stringify((Array.isArray(b.features) ? b.features : []).map((f) => str(f, 200)).filter(Boolean).slice(0, 20)), str(b.keywords, 1000), str(b.ideal_customer, 1000), url(b.url), JSON.stringify(plans), b.active !== false, Number(b.sort) || 100, ['available', 'soon', 'research'].includes(b.status) ? b.status : 'available'];
   };
   const afterProduct = async (p) => { if (p.url) await q('INSERT INTO sources (url,product_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [p.url, p.id]); await indexProducts(); await refreshTerms(); seo.changed(); return p; };
   api.post('/products', requireAdmin, h(async (req) => {
     const v = productVals(req.body); const slug = v[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const p = await one('INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,active,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING *', [slug || `product-${Date.now()}`, ...v]);
+    const p = await one('INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,active,sort,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING RETURNING *', [slug || `product-${Date.now()}`, ...v]);
     if (!p) throw bad('A product with that name already exists.'); return afterProduct(p);
   }));
-  api.put('/products/:id', requireAdmin, h(async (req) => afterProduct(found(await one('UPDATE products SET name=$2,tagline=$3,description=$4,features=$5,keywords=$6,ideal_customer=$7,url=$8,plans=$9,active=$10,sort=$11 WHERE id=$1 RETURNING *', [id(req), ...productVals(req.body)])))));
+  api.put('/products/:id', requireAdmin, h(async (req) => afterProduct(found(await one('UPDATE products SET name=$2,tagline=$3,description=$4,features=$5,keywords=$6,ideal_customer=$7,url=$8,plans=$9,active=$10,sort=$11,status=$12 WHERE id=$1 RETURNING *', [id(req), ...productVals(req.body)])))));
   api.delete('/products/:id', requireAdmin, h(async (req) => { await q('DELETE FROM products WHERE id=$1', [id(req)]); await indexProducts(); seo.changed(); return {}; }));
   api.get('/index', h(async () => ({
     sources: await q('SELECT s.*, p.name product FROM sources s LEFT JOIN products p ON p.id=s.product_id ORDER BY s.id'), documents: (await one('SELECT count(*)::int n FROM documents')).n,
