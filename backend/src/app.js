@@ -306,6 +306,8 @@ export function createApp() {
   api.delete('/studio/music/:id', h(async (req) => { await q('DELETE FROM music_tracks WHERE id=$1', [id(req)]); return {}; }));
   api.get('/studio', h((req) => q(`SELECT c.id, c.kind, c.title, c.status, c.slug, c.footage_status, c.created_at, c.updated_at, p.name product, a.name agent
     FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE ($1::text IS NULL OR c.kind=$1) ORDER BY c.id DESC LIMIT 200`, [studio.KINDS[req.query.kind] ? req.query.kind : null])));
+  api.get('/studio/all', h(() => studio.allStatus()));
+  api.post('/studio/all', requireAdmin, h((req) => { const k = (Array.isArray(req.body.kinds) ? req.body.kinds : ['page', 'video']).filter((x) => studio.KINDS[x]); return studio.makeForAll(k.length ? k : ['page', 'video']); }));
   api.post('/studio', h(async (req) => { const c = await studio.make({ kind: str(req.body.kind, 10), productId: Number(req.body.product_id) || 0, brief: str(req.body.brief, 600) }); return { ...(await studioRow(c.id)), made_by: c.made_by }; }));
   api.get('/studio/:id', h(async (req) => { await studio.checkFootage({ id: id(req) }); return studioRow(id(req)); }));
   api.put('/studio/:id', h(async (req) => {

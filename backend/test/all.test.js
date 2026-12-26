@@ -374,11 +374,29 @@ test('products: the NexGen models are listed with honest status, and only availa
   const list = (await call('GET', '/api/public/products', null, false)).data; const by = Object.fromEntries(list.map((p) => [p.slug, p]));
   for (const [slug, status] of [['nexgen-flash', 'available'], ['nexgen-pro', 'available'], ['nexgen-ultra', 'soon'], ['axiom-series', 'research']]) assert.equal(by[slug]?.status, status, slug);
   const all = JSON.stringify(await q("SELECT * FROM products WHERE slug IN ('nexgen-flash','nexgen-pro','nexgen-ultra','axiom-series')"));
-  assert.doesNotMatch(all, /qwen/i, 'no base model names in public copy'); assert.doesNotMatch(all, /1\.8T|trillion/i, 'the 1.8T design is left out'); assert.doesNotMatch(all, /\btrained\b/i, 'Axiom is described by its status');
+  assert.doesNotMatch(all, /qwen/i, 'no base model names in public copy'); assert.match(all, /The 1\.8T design target: .*A design only, with no compute committed to it/, 'the 1.8T design is shown as a design'); assert.doesNotMatch(all, /\btrained\b/i, 'Axiom is described by its status');
   const page = await realFetch(`${base}/p/axiom-series`).then((r) => r.text()); assert.match(page, /In research and not released/); assert.doesNotMatch(page, /Ask Corverxis for a price/);
   const llms = await realFetch(`${base}/llms.txt`).then((r) => r.text()); assert.match(llms, /NexGen Ultra.*Not available yet: hosting soon/);
   const f = (await call('POST', '/api/public/tools/app-finder', { business: 'We want a multimodal voice model with mixture of experts built from scratch', goal: 'build', size: 'small' }, false)).data;
   assert.ok(!(f.picks || f.apps || []).some((x) => ['nexgen-ultra', 'axiom-series'].includes(x.slug)), 'the app finder only suggests products on sale');
   await q("DELETE FROM products WHERE slug='axiom-series'"); const { seed } = await import('../src/seed.js'); await seed();
   assert.equal((await one("SELECT count(*)::int n FROM products WHERE slug='axiom-series'")).n, 0, 'a deleted product stays deleted');
+});
+
+test('studio: drafts a landing page and a video for every product, saying plainly when one is not on sale', async () => {
+  await q("UPDATE products SET status='research' WHERE slug='nexgen-sense'");
+  const n = (await one('SELECT count(*)::int n FROM products WHERE active')).n;
+  const before = (await one("SELECT count(DISTINCT product_id)::int n FROM creatives WHERE kind='page'")).n;
+  let j = (await call('POST', '/api/studio/all', { kinds: ['page', 'video'] })).data; assert.equal(j.running, true);
+  for (let i = 0; i < 200 && j.running; i++) { await new Promise((r) => setTimeout(r, 25)); j = (await call('GET', '/api/studio/all')).data; }
+  assert.equal(j.running, false); assert.equal(j.failed, 0);
+  for (const kind of ['page', 'video']) assert.equal((await one('SELECT count(DISTINCT product_id)::int n FROM creatives WHERE kind=$1', [kind])).n, n, `every product has a ${kind}`);
+  assert.ok(j.skipped >= before, 'products that already had a draft are skipped');
+  const ax = await one("SELECT c.data FROM creatives c JOIN products p ON p.id=c.product_id WHERE p.slug='nexgen-sense' AND c.kind='page'");
+  assert.equal(ax.data.cta_label, 'Get updates'); assert.match(JSON.stringify(ax.data), /in research and not released/i); assert.doesNotMatch(JSON.stringify(ax.data), /Ask us for a price|Ask for a demo/);
+  const ul = await one("SELECT c.data FROM creatives c JOIN products p ON p.id=c.product_id WHERE p.slug='nexgen-ultra' AND c.kind='video'");
+  assert.equal(ul.data.scenes.at(-1).on_screen, 'Coming soon');
+  const vids = await q("SELECT data FROM creatives WHERE kind='video'"); assert.ok(vids.every((v) => v.data.scenes.every((x) => x.on_screen.length < 70)), 'words on screen are never cut off');
+  assert.equal((await call('POST', '/api/studio/all', {})).data.made, 0, 'running it again makes no duplicates');
+  await new Promise((r) => setTimeout(r, 200));
 });
