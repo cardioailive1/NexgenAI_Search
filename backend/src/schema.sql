@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS products (
   ideal_customer text NOT NULL DEFAULT '', url text NOT NULL DEFAULT '',
   plans jsonb NOT NULL DEFAULT '[]', -- [{name, amount_cents, interval: month|once, popular}]
   active boolean NOT NULL DEFAULT true, sort int NOT NULL DEFAULT 100, created_at timestamptz NOT NULL DEFAULT now());
+-- available: on sale now; soon: announced, not usable yet; research: not released. Agents and the app finder only offer available products.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'available';
 
 -- ── Search ───────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS sources (

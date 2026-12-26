@@ -11,8 +11,10 @@ const block = (v, n = 1200) => String(v ?? '').replace(/\r/g, '').replace(/[ \t]
 export const fit = (v, n) => { const t = s(v, 1000); if (t.length <= n) return t; const cut = t.slice(0, n + 1).replace(/\s+\S*$/, ''); return (cut.length >= n * 0.6 ? cut : t.slice(0, n)).replace(/[\s,;:.-]+$/, ''); };
 const usd = (c) => `$${(c / 100).toLocaleString('en-US', { maximumFractionDigits: c % 100 ? 2 : 0 })}`;
 const priceLine = (p) => { const l = (p.plans || []).filter((x) => x.amount_cents).sort((a, b) => a.amount_cents - b.amount_cents)[0]; return l ? `From ${usd(l.amount_cents)}${l.interval === 'month' ? ' a month' : ''}` : ''; };
-const facts = (p) => `${p.name}: ${p.tagline}. ${p.description}\nFeatures: ${(p.features || []).join('; ')}\nPlans: ${(p.plans || []).map((x) => `${x.name} ${x.amount_cents ? usd(x.amount_cents) : 'free'}${x.interval === 'month' ? ' a month' : ''}`).join(', ') || 'price on request'}\nIdeal customer: ${p.ideal_customer || ''}`;
-const RULES = `Write like a helpful person: short, plain, specific, no hype, no exclamation marks. Use only the product facts given. Never invent customers, numbers, results, reviews, awards, discounts or deadlines. ${UNTRUSTED}`;
+const facts = (p) => `${p.name}: ${p.tagline}. ${p.description}\nFeatures: ${(p.features || []).join('; ')}\nPlans: ${(p.plans || []).map((x) => `${x.name} ${x.amount_cents ? usd(x.amount_cents) : 'free'}${x.interval === 'month' ? ' a month' : ''}`).join(', ') || 'price on request'}\nIdeal customer: ${p.ideal_customer || ''}${NOT_YET[p.status] ? `\nStatus: ${NOT_YET[p.status]}` : ''}`;
+/** How to talk about products that are not on sale yet. */
+const NOT_YET = { soon: 'It is not available yet: hosting is coming soon and no price has been set.', research: 'It is in research and not released, so nobody can use or buy it yet.' };
+const RULES = `If the product facts give a status saying it is not available, say so plainly and invite people to get updates; never offer a demo, a trial, a price or a purchase. Write like a helpful person: short, plain, specific, no hype, no exclamation marks. Use only the product facts given. Never invent customers, numbers, results, reviews, awards, discounts or deadlines. ${UNTRUSTED}`;
 
 export const PAGE_SECTIONS = 6;
 export const KINDS = { page: 'Landing page', ad: 'Ad copy', video: 'Video' };
@@ -49,14 +51,15 @@ function template(kind, p, brief) {
   if (kind === 'page') {
     const plans = (p.plans || []).filter((x) => x.amount_cents); const cap = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
     const priceBody = plans.length ? `${plans.map((x) => `${x.name} is ${usd(x.amount_cents)}${x.interval === 'month' ? ' a month' : ''}`).join(' and ')}. Ask us for a quote for your team.` : 'Ask us for a price for your team.';
-    const tail = [...(p.ideal_customer ? [{ heading: 'Who it is for', body: `${cap(p.ideal_customer)}.` }] : []), { heading: 'Price', body: priceBody }];
+    const later = NOT_YET[p.status];
+    const tail = [...(p.ideal_customer ? [{ heading: 'Who it is for', body: `${cap(p.ideal_customer)}.` }] : []), later ? { heading: 'Availability', body: `${later} Leave your details and we will tell you when that changes.` } : { heading: 'Price', body: priceBody }];
     // NexgenAI's agents, in the words of the NexgenAI site.
     if (p.slug === 'nexgen-ai') return { headline: `${p.name}: ${p.tagline}`, subhead: s(p.description, 220), cta_label: 'Try NexgenAI',
       sections: [{ heading: 'Research Agent: gathers and structures what matters', body: 'Breaks down your task and pulls out the facts, constraints and context from your prompt and attachments.' },
         { heading: 'Analysis Agent: finds patterns, risks and priorities', body: 'Weighs the findings and ranks what matters most.' },
         { heading: 'Action Agent: writes the deliverable you asked for', body: 'Turns the analysis into the finished output, such as a brief, plan, draft, checklist or review.' },
         { heading: 'Quality Agent: checks it before you see it', body: 'Reviews the result for gaps, errors and clarity, and flags anything you should verify.' }, ...tail] };
-    return { headline: `${p.name}: ${p.tagline}`, subhead: s(p.description, 220), cta_label: 'Ask for a demo',
+    return { headline: `${p.name}: ${p.tagline}`, subhead: s(p.description, 220), cta_label: later ? 'Get updates' : 'Ask for a demo',
       sections: [{ heading: 'What it does', body: s(p.description, 700) }, ...(feats.length ? [{ heading: 'What you get', body: (p.features || []).slice(0, 8).map((f) => `• ${f}`).join('\n') }] : []), ...tail] };
   }
   if (kind === 'ad') { const whole = (a, n) => a.filter((x) => x && x.length <= n); const sentences = String(p.description || '').split(/(?<=\.)\s+/);
@@ -73,7 +76,7 @@ function template(kind, p, brief) {
       { seconds: 4, on_screen: price || 'Try NexgenAI', narration: `${price ? `${price.replace('From', 'Plans start at')}. ` : ''}Try ${p.name} today.`, visual: 'Call to action' }] };
   return { aspect: '16:9', footage_seconds: 8, footage_prompt: `A calm, modern workplace where ${p.ideal_customer || 'a small team'} works with ${s(p.tagline, 120).toLowerCase()}. Soft daylight, slow camera movement, no text, no logos.`,
     scenes: [{ seconds: 3, on_screen: p.name, narration: `Meet ${p.name}.`, visual: 'Logo and product name' }, { seconds: 4, on_screen: p.tagline, narration: p.tagline, visual: 'Tagline' },
-      ...feats.slice(0, 3).map((f) => ({ seconds: 3, on_screen: f, narration: f, visual: 'Feature' })), { seconds: 4, on_screen: price || 'Ask for a demo', narration: `${price ? `${price}. ` : ''}${brief ? '' : 'Ask us for a demo.'}`.trim() || 'Ask us for a demo.', visual: 'Call to action' }] };
+      ...(p.features || []).slice(0, 4).map((f) => ({ seconds: f.length > 60 ? 4 : 3, on_screen: f.length > 60 && f.includes(':') ? f.split(':')[0] : fit(f, 70), narration: s(f, 240).replace(/([^.])$/, '$1.'), visual: 'Feature' })), /* the short part on screen, the whole line spoken */ NOT_YET[p.status] ? { seconds: 4, on_screen: p.status === 'soon' ? 'Coming soon' : 'In research', narration: `${NOT_YET[p.status].replace(/^It/, p.name)} Follow along for updates.`, visual: 'Status' } : { seconds: 4, on_screen: price || 'Ask for a demo', narration: `${price ? `${price}. ` : ''}${brief ? '' : 'Ask us for a demo.'}`.trim() || 'Ask us for a demo.', visual: 'Call to action' }] };
 }
 
 const PROMPTS = {
@@ -220,3 +223,21 @@ export function videoType(b) {
 }
 /** A video that a published landing page shows, for the public site. */
 export const publicMedia = (id) => one(`SELECT m.mime, m.bytes FROM studio_media m WHERE m.id=$1 AND EXISTS (SELECT 1 FROM creatives c WHERE c.kind='page' AND c.status='published' AND (c.data->>'video_id')::int = m.id)`, [id]);
+
+// ── Drafts for every product at once ───────────────────────────────
+let allJob = null;
+/** Starts drafting the given kinds for every active product that has none of that kind yet. Runs in the background. */
+export function makeForAll(kinds = ['page', 'video']) {
+  if (allJob?.running) return allJob;
+  allJob = { running: true, made: 0, skipped: 0, failed: 0, kinds };
+  (async () => {
+    try {
+      for (const p of await q('SELECT id FROM products WHERE active ORDER BY sort, id')) for (const kind of kinds) {
+        if (await one('SELECT 1 FROM creatives WHERE product_id=$1 AND kind=$2', [p.id, kind])) { allJob.skipped++; continue; }
+        try { await make({ kind, productId: p.id }); allJob.made++; } catch (e) { allJob.failed++; console.warn('[studio] draft failed:', e.message); }
+      }
+    } finally { allJob.running = false; allJob.done_at = new Date().toISOString(); }
+  })();
+  return allJob;
+}
+export const allStatus = () => allJob || { running: false };

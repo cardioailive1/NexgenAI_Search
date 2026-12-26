@@ -46,6 +46,27 @@ const AGENTS = [ // name, skill, every N minutes, config, instructions
   ['Content Writer', 'content', 10080, {}, 'An article that answers a question the ideal customer would search for.'],
 ];
 /** Agents added after launch: created once on sites seeded before they existed, so a later deletion sticks. */
+// The NexGen models, from the NexGen product page. Base model names stay out of public copy; status is stated plainly.
+const MODEL_PAGE = 'https://nexgenaiconsole.com/product';
+const LATER_PRODUCTS = [
+  ['nexgen-flash', 'NexGen Flash', 'A fast, low-cost language model for high-volume work', 'A fine-tuned 9B dense model from Corverxis, with a safety layer that screens every request. Call it in the NexGen Console or through the NexGen API as nexgen-flash-v1.',
+    ['Available now in the Console and the API', 'Fine-tuned 9B dense model', 'Takes in text', 'Screening on every request, Standard or Strict', 'Fine-tune it further with LoRA in the Console'], 'nexgen flash, nexgen-flash-v1, llm, language model, fast model, low cost model, api, fine-tuned model, 9b, text model, chat completions', 'developers, startups building with AI, software companies, teams with high-volume text work', MODEL_PAGE, [], 'available'],
+  ['nexgen-pro', 'NexGen Pro', 'The balanced production model, with vision', 'A fine-tuned 27B dense model from Corverxis that reads text and images, with a safety layer that screens every request. Call it in the NexGen Console or through the NexGen API as nexgen-pro-v1.',
+    ['Available now in the Console and the API', 'Fine-tuned 27B dense model', 'Takes in text and images', 'Screening on every request, Standard or Strict', 'Dedicated endpoints with up to 131,072 tokens of context, where the GPU allows'], 'nexgen pro, nexgen-pro-v1, llm, vision model, multimodal, image understanding, api, fine-tuned model, 27b, production model', 'software companies, enterprises building AI features, developers, IT service providers', MODEL_PAGE, [], 'available'],
+  ['nexgen-ultra', 'NexGen Ultra', 'Our multimodal model for text, images and voice, hosting soon', 'A fine-tuned sparse mixture-of-experts model of about 30B parameters, with about 3B active, built to take in text, images and voice. Its fine-tuning is built, but the hosted endpoint is not switched on yet, so it cannot be called today.',
+    ['Hosting soon: not callable yet', 'Fine-tuned sparse mixture-of-experts, about 3B active', 'Takes in text, images and voice', 'Will be screened like every NexGen model'], 'nexgen ultra, nexgen-ultra-v1, multimodal model, voice model, speech, audio, mixture of experts, moe, coming soon', 'developers and companies planning voice and multimodal features', MODEL_PAGE, [], 'soon'],
+  ['axiom-series', 'Axiom series', 'Our own multimodal mixture-of-experts models, built from scratch', 'Axiom is our own model series: our own architecture and training data, with no borrowed weights. Axiom Seed, about 1B parameters, proves the code on one GPU with synthetic data. Axiom Core and Axiom Apex are designs whose training has not started, and the 1.8T sparse model is our featured design target. No Axiom model is released yet.',
+    ['Axiom Seed, about 1B: a proof of the code, not a general-purpose model', 'Axiom Core, 102.8B total and 5.3B active: a design, training not started', 'Axiom Apex, about 702B: a design, training not started', 'The 1.8T design target: 512 experts per layer, 8 active per token, about 47B active. A design only, with no compute committed to it', 'Every Axiom model must pass the PROOF safety suite before it serves anyone'], 'axiom, axiom seed, axiom core, axiom apex, 1.8t, 1.8 trillion parameters, mixture of experts, moe, multimodal, built from scratch, foundation model, research, corverxis models', 'AI researchers and research partners', MODEL_PAGE, [], 'research'],
+];
+/** Adds products that came after the first setup, once each, so a deleted product stays deleted. */
+async function laterProducts() {
+  for (const [slug, name, tagline, description, features, keywords, ideal, url, plans, status] of LATER_PRODUCTS) {
+    const key = `product_added_${slug}`; if (await one('SELECT 1 FROM settings WHERE key=$1', [key])) continue;
+    await q('INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,status,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,2) ON CONFLICT (slug) DO NOTHING',
+      [slug, name, tagline, description, JSON.stringify(features), keywords, ideal, url, JSON.stringify(plans), status]);
+    await q("INSERT INTO settings VALUES ($1,'true') ON CONFLICT DO NOTHING", [key]);
+  }
+}
 const LATER_AGENTS = [['Studio', 'studio', 10080, { kinds: ['page', 'ad', 'video'] }, 'A landing page, ad copy and a short video for the product with the least marketing so far.']];
 async function laterAgents() {
   for (const [name, skill, mins, config, ins] of LATER_AGENTS) {
@@ -55,7 +76,7 @@ async function laterAgents() {
   }
 }
 export async function seed() {
-  if (await one("SELECT 1 FROM settings WHERE key='seeded'")) return laterAgents(); // only ever once, so deletions stick
+  if (await one("SELECT 1 FROM settings WHERE key='seeded'")) { await laterProducts(); return laterAgents(); } // only ever once, so deletions stick
   for (const [i, [slug, name, tagline, description, features, keywords, ideal, url, plans]] of PRODUCTS.entries()) {
     const p = await one(`INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (slug) DO NOTHING RETURNING id`,
       [slug, name, tagline, description, JSON.stringify(features), keywords, ideal, url, JSON.stringify(plans), i + 1]);
@@ -64,5 +85,5 @@ export async function seed() {
   await q("INSERT INTO sources (url,max_pages) VALUES ('https://www.corverxis.com',40) ON CONFLICT DO NOTHING");
   for (const [name, skill, mins, config, ins] of AGENTS) await q('INSERT INTO agents (name,skill,interval_minutes,config,instructions) VALUES ($1,$2,$3,$4,$5)', [name, skill, mins, JSON.stringify(config), ins]);
   await q("INSERT INTO settings VALUES ('seeded','true') ON CONFLICT DO NOTHING");
-  await laterAgents();
+  await laterProducts(); await laterAgents();
 }
