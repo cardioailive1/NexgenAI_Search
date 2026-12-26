@@ -14,6 +14,7 @@ import { stripe, createQuote, sendQuote, createInvoice, acceptQuote, startChecko
 import { SKILLS, runNow, planAgent } from './agents.js';
 import { pipeline, weighted, dealFor, OPEN } from './pipeline.js';
 import * as seo from './seo.js';
+import { indexNowKey, notify } from './aisearch.js';
 import { inject } from '../../frontend/inject.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -48,7 +49,9 @@ export function createApp() {
 
   // Search engines: one main address (APP_URL). Any other address of the same site asks not to be indexed.
   const main = (req) => { try { return !process.env.APP_URL || new URL(cfg.appUrl).host === req.headers.host; } catch { return true; } };
-  app.get('/robots.txt', (req, res) => res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(seo.robots(main(req))));
+  app.get('/robots.txt', h(async (req, res) => { res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(await seo.robots(main(req))); }));
+  app.get('/llms.txt', h(async (req, res) => { res.type('text/plain; charset=utf-8').set('Cache-Control', 'public, max-age=3600').send(await seo.llms()); }));
+  app.get(/^\/([a-f0-9]{32})\.txt$/, h(async (req, res) => { const key = await indexNowKey(); if (req.params[0] !== key) return res.status(404).type('text/plain').send('Not found'); res.type('text/plain').send(key); }));
   app.get('/sitemap.xml', h(async (req, res) => { res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(await seo.sitemap()); }));
   app.get('/healthz', h(async () => { await one('SELECT 1'); return { ok: true }; }));
 
@@ -283,17 +286,19 @@ export function createApp() {
 
   // ── Settings and team ──────────────────────────────────────────────
   api.get('/settings', h(async () => ({ settings: await settings(), setup: status(), appUrl: cfg.appUrl })));
-  api.put('/settings', requireAdmin, h((req) => {
+  api.post('/search-engines/notify', requireAdmin, h(async () => notify(await seo.publicUrls())));
+  api.put('/settings', requireAdmin, h(async (req) => {
     const b = req.body; const out = {}; const num = (k, lo, hi) => { if (k in b) { const n = Math.round(Number(b[k])); if (!(n >= lo && n <= hi)) throw bad(`${k.replace(/_/g, ' ')} must be between ${lo} and ${hi}.`); out[k] = n; } };
     for (const k of ['company_name', 'company_address', 'sender_name', 'bank_instructions']) if (k in b) out[k] = str(b[k], 1000);
     num('qualify_threshold', 1, 100); num('daily_email_cap', 1, 500); num('payment_terms_days', 0, 120); num('escalate_after_days', 1, 365);
     if (b.currency) { if (!/^(usd|eur|gbp|cad|aud|ghs|ngn|zar)$/.test(b.currency)) throw bad('Unsupported currency.'); out.currency = b.currency; }
+    if ('ai_training' in b) { out.ai_training = b.ai_training === true || b.ai_training === 'true' || b.ai_training === 'on'; }
     if ('buyer_roles' in b) { const r = (Array.isArray(b.buyer_roles) ? b.buyer_roles : String(b.buyer_roles).split(',')).map((x) => str(x, 40)).filter(Boolean); if (!r.length) throw bad('Name at least one buyer role, for example CEO.'); out.buyer_roles = [...new Set(r)].slice(0, 12); }
     if (Array.isArray(b.reminder_days)) {
       const d = b.reminder_days.map(Number); if (!d.length || d.some((n) => !Number.isInteger(n) || n < -30 || n > 180)) throw bad('Reminder days must be whole numbers from -30 to 180, separated by commas, for example -3, 0, 3, 7, 14, 21.');
       out.reminder_days = [...new Set(d)].sort((x, y) => x - y).slice(0, 12);
     }
-    return saveSettings(out);
+    const saved = await saveSettings(out); if ('ai_training' in out) seo.changed(5_000); return saved;
   }));
   api.get('/hooks-info', requireAdmin, h(() => ({ key: cfg.webhookKey, base: cfg.appUrl })));
   api.get('/users', requireAdmin, h(() => q('SELECT id,email,name,role,created_at FROM users ORDER BY id')));

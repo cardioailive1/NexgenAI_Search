@@ -1,6 +1,7 @@
 // What search engines and link previews see: real content, titles, descriptions and structured data for every public page.
 import { cfg } from './config.js';
-import { q, one } from './db.js';
+import { q, one, settings } from './db.js';
+import { robotsTxt, indexNowKey, notify } from './aisearch.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const abs = (p) => `${cfg.appUrl}${p}`;
@@ -47,10 +48,13 @@ export async function page(rawPath) {
       const app = { '@type': 'SoftwareApplication', name: p.name, description: p.description || p.tagline, applicationCategory: 'BusinessApplication', operatingSystem: 'Web', url: abs(path), publisher: { '@id': ORG['@id'] },
         ...(p.url && { sameAs: p.url }), ...(p.features.length && { featureList: p.features }),
         ...(paid.length && { offers: paid.map((x) => ({ '@type': 'Offer', name: `${x.name} plan`, price: (x.amount_cents / 100).toFixed(2), priceCurrency: 'USD', url: abs(path), ...(x.interval === 'month' && { priceSpecification: { '@type': 'UnitPriceSpecification', price: (x.amount_cents / 100).toFixed(2), priceCurrency: 'USD', unitCode: 'MON', referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MON' } } }) })) }) };
+      const faq = [[`What is ${p.name}?`, `${p.name} is ${p.tagline.charAt(0).toLowerCase()}${p.tagline.slice(1).replace(/\.$/, '')}, from Corverxis Technologies. ${p.description}`.trim()],
+        [`How much does ${p.name} cost?`, paid.length ? paid.map((x) => `${x.name}: ${x.amount_cents ? usd(x.amount_cents) + (x.interval === 'month' ? ' a month' : '') : 'free'}`).join('; ') + '.' : 'Ask Corverxis for a price.'],
+        ...(p.features.length ? [[`What can ${p.name} do?`, p.features.join('. ').replace(/\.?$/, '.')]] : [])];
       return { status: 200, head: head({ title: `${p.name}: ${p.tagline}`.length <= 68 ? `${p.name}: ${p.tagline}` : `${p.name} by Corverxis | NexgenAI Search`, description: clip(`${p.tagline}. ${p.description} ${from(p)}.`), path, type: 'product', data: [
-          { '@context': 'https://schema.org', '@graph': [ORG, app, { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'NexgenAI Search', item: abs('/') }, { '@type': 'ListItem', position: 2, name: p.name, item: abs(path) }] }] }] }),
+          { '@context': 'https://schema.org', '@graph': [ORG, app, { '@type': 'FAQPage', mainEntity: faq.map(([q1, a1]) => ({ '@type': 'Question', name: q1, acceptedAnswer: { '@type': 'Answer', text: a1 } })) }, { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'NexgenAI Search', item: abs('/') }, { '@type': 'ListItem', position: 2, name: p.name, item: abs(path) }] }] }] }),
         body: `${top}<main class="wrap"><nav class="small mute"><a href="/">All products</a></nav><h1 class="big">${esc(p.name)}</h1><p style="font-size:21px;margin:18px 0">${esc(p.tagline)}</p><p>${esc(p.description)}</p><ul class="feat">${p.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
-          ${paid.length ? `<h2>Plans</h2><ul>${paid.map((x) => `<li>${esc(x.name)}: ${x.amount_cents ? esc(usd(x.amount_cents)) + (x.interval === 'month' ? ' a month' : '') : 'Free'}</li>`).join('')}</ul>` : ''}${p.url ? `<p><a href="${esc(p.url)}">Open ${esc(p.name)}</a></p>` : ''}</main>${foot}` };
+          ${paid.length ? `<h2>Plans</h2><ul>${paid.map((x) => `<li>${esc(x.name)}: ${x.amount_cents ? esc(usd(x.amount_cents)) + (x.interval === 'month' ? ' a month' : '') : 'Free'}</li>`).join('')}</ul>` : ''}${p.url ? `<p><a href="${esc(p.url)}">Open ${esc(p.name)}</a></p>` : ''}<h2>Questions</h2>${faq.map(([q1, a1]) => `<h3>${esc(q1)}</h3><p>${esc(a1)}</p>`).join('')}</main>${foot}` };
     }
   }
   m = path.match(/^\/a\/(\d{1,9})$/);
@@ -68,21 +72,42 @@ export async function sitemap() {
   const url = (loc, mod) => `<url><loc>${esc(abs(loc))}</loc><lastmod>${new Date(mod).toISOString().slice(0, 10)}</lastmod></url>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[url('/', newest.getTime() ? newest : new Date()), ...rows.map((r) => url(r.url, r.updated_at))].join('\n')}\n</urlset>\n`;
 }
-export const robots = (sameSite = true) => sameSite
-  ? `User-agent: *\nDisallow: /app\nDisallow: /login\nDisallow: /quote/\nDisallow: /pay/\nDisallow: /unsubscribe\nDisallow: /search\nDisallow: /api/\n\nSitemap: ${abs('/sitemap.xml')}\n`
-  : 'User-agent: *\nDisallow: /\n'; // a second address for the same site; the main one is APP_URL
+const PRIVATE_PATHS = ['/app', '/login', '/quote/', '/pay/', '/unsubscribe', '/search', '/api/'];
+export async function robots(sameSite = true) {
+  if (!sameSite) return 'User-agent: *\nDisallow: /\n'; // a second address for the same site; the main one is APP_URL
+  return robotsTxt(PRIVATE_PATHS, abs('/sitemap.xml'), { training: (await settings()).ai_training !== false });
+}
+
+/** Every public page, as full addresses: the home page, active products and published articles. */
+export async function publicUrls() {
+  return [abs('/'), ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => abs(r.p))];
+}
+
+/** llms.txt: a plain summary of who we are and what we offer, with links, for AI tools that read it. */
+export async function llms() {
+  const ps = await q('SELECT slug,name,tagline,description,plans FROM products WHERE active ORDER BY sort, id');
+  const arts = await q("SELECT id,title FROM content WHERE status='published' ORDER BY created_at DESC LIMIT 50");
+  const one1 = (t) => String(t || '').replace(/[<>]/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim(); // plain Markdown, never markup
+  return [`# NexgenAI by Corverxis Technologies`, '',
+    `> Corverxis Technologies is an AI engineering and consulting company. It builds the Nexgen family of enterprise AI applications${ps.length ? `, ${ps.length} in all,` : ''} on its NexGen models, and NexgenAI Search helps people find the right one for the job and see what it costs.`, '',
+    `## Products`, '', ...ps.map((p) => `- [${one1(p.name)}](${abs(`/p/${p.slug}`)}): ${one1(p.tagline)}. ${one1(from(p))}.`), '',
+    ...(arts.length ? ['## Articles', '', ...arts.map((a) => `- [${one1(a.title)}](${abs(`/a/${a.id}`)})`), ''] : []),
+    `## Company`, '', `- [Corverxis Technologies](https://www.corverxis.com): AI engineering and consulting`, `- [NexGen Console](https://www.nexgenaiconsole.com): use the NexGen models and build agents`, `- [Search every product](${abs('/')})`, ''].join('\n');
+}
 
 export async function all() {
   const paths = ['/', ...(await q("SELECT '/p/'||slug p FROM products WHERE active UNION ALL SELECT '/a/'||id FROM content WHERE status='published'")).map((r) => r.p)];
   const pages = []; for (const p of paths) pages.push({ path: p, ...(await page(p)) });
-  return { pages, sitemap: await sitemap(), robots: robots(), notFound: await page('/__missing') };
+  return { pages, sitemap: await sitemap(), robots: await robots(), llms: await llms(), indexnow_key: await indexNowKey(), notFound: await page('/__missing') };
 }
 
 // The static site is built once, so it is rebuilt a little after products or articles change.
-let timer;
+let timer, pingTimer;
 export function changed(delay = 90_000) {
   const hook = (process.env.SITE_DEPLOY_HOOK || '').trim();
-  if (!/^https:\/\/api\.render\.com\/deploy\/[\w-]+\?key=[\w-]+$/.test(hook)) return false;
-  clearTimeout(timer); timer = setTimeout(() => fetch(hook, { method: 'POST', signal: AbortSignal.timeout(20_000) }).then((r) => console.log(`[seo] asked the site to rebuild (${r.status})`)).catch((e) => console.warn('[seo] rebuild request failed:', e.message)), delay);
-  timer.unref?.(); return true;
+  const rebuilds = /^https:\/\/api\.render\.com\/deploy\/[\w-]+\?key=[\w-]+$/.test(hook);
+  if (rebuilds) { clearTimeout(timer); timer = setTimeout(() => fetch(hook, { method: 'POST', signal: AbortSignal.timeout(20_000) }).then((r) => console.log(`[seo] asked the site to rebuild (${r.status})`)).catch((e) => console.warn('[seo] rebuild request failed:', e.message)), delay); timer.unref?.(); }
+  // Tell IndexNow once the new pages are live: after the rebuild when there is one.
+  clearTimeout(pingTimer); pingTimer = setTimeout(async () => { try { const r = await notify(await publicUrls()); console.log(`[seo] IndexNow: ${r.why}${r.pages ? `, ${r.pages} pages` : ''}`); } catch (e) { console.warn('[seo] IndexNow failed:', e.message); } }, rebuilds ? delay + 8 * 60_000 : 60_000);
+  pingTimer.unref?.(); return rebuilds;
 }
