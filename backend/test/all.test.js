@@ -346,3 +346,26 @@ test('studio: a NexgenAI video walks through its four agents, using only the sit
   assert.match(v.data.scenes[0].narration, /^Meet NexgenAI: four AI agents/); assert.match(v.data.scenes.at(-1).on_screen, /From \$99 a month/);
   assert.equal(v.product_slug, 'nexgen-ai');
 });
+
+test('studio: landing pages get full text and a video that shows once the page is live', async () => {
+  const p = await one("SELECT id FROM products WHERE slug='nexgen-ai'");
+  const pg = (await call('POST', '/api/studio', { kind: 'page', product_id: p.id })).data;
+  assert.ok(pg.data.sections.every((x) => x.heading && x.body), 'every section has text'); assert.match(pg.data.sections[0].heading, /^Research Agent/);
+  assert.match(pg.data.sections.at(-1).body, /Starter is \$99 a month and Professional is \$299 a month/); assert.equal(pg.data.video_id, null);
+  const other = (await call('POST', '/api/studio', { kind: 'page', product_id: (await one("SELECT id FROM products WHERE slug<>'nexgen-ai' ORDER BY id LIMIT 1")).id })).data;
+  assert.ok(other.data.sections.every((x) => x.heading && x.body)); assert.equal(other.data.sections[0].heading, 'What it does');
+
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200, 7)]);
+  const up = (body, q) => realFetch(`${base}/api/studio/media?${q}`, { method: 'POST', headers: { 'content-type': 'video/mp4', authorization: `Bearer ${token}` }, body }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  assert.equal((await up(Buffer.from('not a video at all'), 'name=x.mp4')).status, 400, 'only video');
+  const m = (await up(mp4, 'name=NexgenAI%20demo.mp4')).data; assert.equal(m.name, 'NexgenAI demo'); assert.equal(m.mime, 'video/mp4');
+  assert.equal((await call('GET', '/api/studio/media')).data[0].id, m.id);
+  await call('PUT', `/api/studio/${pg.id}`, { data: { ...pg.data, video_id: m.id } });
+  assert.equal((await realFetch(`${base}/api/public/media/${m.id}`)).status, 404, 'not public while the page is a draft');
+  await call('PUT', `/api/studio/${pg.id}`, { data: { ...pg.data, video_id: m.id }, status: 'published' });
+  assert.equal((await call('GET', `/api/public/pages/${pg.slug}`, null, false)).data.data.video_id, m.id);
+  const full = await realFetch(`${base}/api/public/media/${m.id}`); assert.equal(full.status, 200); assert.equal(full.headers.get('content-type'), 'video/mp4'); assert.equal(Buffer.from(await full.arrayBuffer()).length, mp4.length);
+  const part = await realFetch(`${base}/api/public/media/${m.id}`, { headers: { range: 'bytes=0-9' } }); assert.equal(part.status, 206, 'range requests for Safari'); assert.equal(part.headers.get('content-range'), `bytes 0-9/${mp4.length}`); assert.equal(Buffer.from(await part.arrayBuffer()).length, 10);
+  assert.equal((await call('DELETE', `/api/studio/media/${m.id}`)).status, 400, 'a video on a live page is kept');
+  await call('PUT', `/api/studio/${pg.id}`, { data: { ...pg.data, video_id: null } }); assert.equal((await call('DELETE', `/api/studio/media/${m.id}`)).status, 200);
+});

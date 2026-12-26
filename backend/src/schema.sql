@@ -172,6 +172,10 @@ CREATE TABLE IF NOT EXISTS creative_voice (
   creative_id int NOT NULL REFERENCES creatives(id) ON DELETE CASCADE, scene int NOT NULL, narration text NOT NULL, voice text NOT NULL,
   mime text NOT NULL, bytes bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (creative_id, scene));
 -- Background music the team uploads for videos. Only music they own or have a licence for.
+-- Videos kept in Studio: recorded from a video plan or uploaded, and shown on landing pages.
+CREATE TABLE IF NOT EXISTS studio_media (
+  id serial PRIMARY KEY, name text NOT NULL, mime text NOT NULL, bytes bytea NOT NULL, size int NOT NULL,
+  creative_id int REFERENCES creatives(id) ON DELETE SET NULL, uploaded_by int REFERENCES users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS music_tracks (
   id serial PRIMARY KEY, name text NOT NULL, mime text NOT NULL, bytes bytea NOT NULL, size int NOT NULL,
   uploaded_by int REFERENCES users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());

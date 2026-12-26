@@ -210,7 +210,7 @@ export function mount(canvas, plan0, sound = {}) {
       const start = (audioDest) => {
         rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000, ...(hasSound && { audioBitsPerSecond: 160_000 }) });
         rec.ondataavailable = (e) => e.data.size && parts.push(e.data); rec.onerror = (e) => reject(e.error || new Error('Recording failed.'));
-        rec.onstop = () => { const blob = new Blob(parts, { type: type.split(';')[0] }); resolve({ url: URL.createObjectURL(blob), type: blob.type, ext: blob.type.includes('mp4') ? 'mp4' : 'webm' }); };
+        rec.onstop = () => { const blob = new Blob(parts, { type: type.split(';')[0] }); resolve({ url: URL.createObjectURL(blob), blob, type: blob.type, ext: blob.type.includes('mp4') ? 'mp4' : 'webm' }); };
         rec.start(250);
       };
       if (!hasSound) { start(); return run(() => setTimeout(() => rec.stop(), 150)); }

@@ -25,6 +25,15 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((v) => 
 const id = (req) => { const n = Number(req.params.id); if (!Number.isInteger(n) || n < 1 || n > 2147483647) throw bad('Not found.', 404); return n; };
 const found = (r) => { if (!r) throw bad('Not found.', 404); return r; };
 const str = (v, n) => String(v ?? '').trim().slice(0, n);
+/** Sends a stored video, answering range requests, which Safari needs to play video. */
+function sendMedia(req, res, f, cache) {
+  const total = f.bytes.length; res.set({ 'Cache-Control': cache, 'Accept-Ranges': 'bytes', 'Content-Type': f.mime });
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (!m || (!m[1] && !m[2])) return res.set('Content-Length', String(total)).send(f.bytes);
+  let a = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2])); let b = m[1] && m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+  if (a >= total || a > b) return res.status(416).set('Content-Range', `bytes */${total}`).end();
+  res.status(206).set({ 'Content-Range': `bytes ${a}-${b}/${total}`, 'Content-Length': String(b - a + 1) }).end(f.bytes.subarray(a, b + 1));
+}
 const url = (v) => { const u = str(v, 500); if (u && !/^https?:\/\/[^\s]+$/i.test(u)) throw bad('Web addresses must start with https://'); return u; };
 const limit = (max, minutes = 1) => rateLimit({ windowMs: minutes * 60_000, limit: max, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests. Please wait a moment.' } });
 const sha = (s) => createHash('sha256').update(String(s ?? '')).digest();
@@ -34,7 +43,7 @@ const productId = async (slug) => slug ? (await one('SELECT id FROM products WHE
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1); app.disable('x-powered-by');
-  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:'], connectSrc: ["'self'"], formAction: ["'self'"], upgradeInsecureRequests: cfg.appUrl.startsWith('https') ? [] : null } }, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:'], mediaSrc: ["'self'", 'blob:'], connectSrc: ["'self'"], formAction: ["'self'"], upgradeInsecureRequests: cfg.appUrl.startsWith('https') ? [] : null } }, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   // Sign-in uses a bearer token, never a cookie, so another site gains nothing by calling this API.
   app.use('/api', (req, res, next) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type,authorization', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store' });
@@ -63,6 +72,7 @@ export function createApp() {
   pub.get('/products/:slug', h(async (req) => found(await one('SELECT slug,name,tagline,description,features,url,plans FROM products WHERE slug=$1 AND active', [req.params.slug]))));
   pub.get('/articles/:id', h(async (req) => found(await one("SELECT c.id,c.title,c.body,c.created_at,p.name product,p.slug FROM content c LEFT JOIN products p ON p.id=c.product_id WHERE c.id=$1 AND c.status='published'", [id(req)]))));
   pub.get('/seo', limit(30), h(() => seo.all()));
+  pub.get('/media/:id', h(async (req, res) => { const f = await studio.publicMedia(Number(req.params.id) || 0); if (!f) throw bad('Video not found.', 404); sendMedia(req, res, f, 'public, max-age=86400'); }));
   pub.get('/pages/:slug', h(async (req) => { const p = found(await studio.publicPage(req.params.slug)); const { plans, ...rest } = p; return rest; }));
   pub.get('/search', limit(60), h((req) => search(req.query.q, { page: Math.min(20, Math.max(1, parseInt(req.query.page) || 1)) })));
   pub.get('/suggest', limit(240), h((req) => suggest(req.query.q)));
@@ -268,6 +278,21 @@ export function createApp() {
   // ── Studio: landing pages, ad copy and videos ─────────────────────
   const studioRow = async (id) => found(await one(`SELECT c.*, p.name product, p.slug product_slug, a.name agent, EXISTS (SELECT 1 FROM creative_files f WHERE f.creative_id=c.id) has_footage, COALESCE((SELECT json_agg(json_build_object('scene', v.scene, 'narration', v.narration, 'voice', v.voice) ORDER BY v.scene) FROM creative_voice v WHERE v.creative_id=c.id), '[]') voice_lines FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE c.id=$1`, [id]));
   api.get('/studio/options', h(() => ({ kinds: studio.KINDS, aspects: studio.ASPECTS, limits: studio.LIMITS, ai: !!status().ai, footage: !!status().footage, usd_per_second: studio.FOOTAGE_USD_PER_SECOND, voices: studio.VOICES, voice_usd_per_1k: studio.VOICE_USD_PER_1K })));
+  // Videos kept in Studio, for landing pages. Before /studio/:id so "media" is not read as an id.
+  api.get('/studio/media', h(() => q('SELECT m.id, m.name, m.mime, m.size, m.creative_id, m.created_at FROM studio_media m ORDER BY m.id DESC LIMIT 200')));
+  api.post('/studio/media', express.raw({ type: () => true, limit: studio.MEDIA_MAX_BYTES }), h(async (req) => {
+    const bytes = Buffer.isBuffer(req.body) ? req.body : null; const mime = studio.videoType(bytes);
+    if (!mime) throw bad('Upload an MP4, MOV or WebM video.');
+    const from = Number(req.query.from) || null; const src = from ? await one("SELECT id FROM creatives WHERE id=$1 AND kind='video'", [from]) : null;
+    const name = str(req.query.name, 120).replace(/\.[a-z0-9]{2,4}$/i, '') || 'Video';
+    return one('INSERT INTO studio_media (name,mime,bytes,size,creative_id,uploaded_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, name, mime, size, creative_id, created_at', [name, mime, bytes, bytes.length, src?.id || null, req.user?.id || null]);
+  }));
+  api.get('/studio/media/:id', h(async (req, res) => { const f = await one('SELECT mime, bytes FROM studio_media WHERE id=$1', [id(req)]); if (!f) throw bad('Video not found.', 404); sendMedia(req, res, f, 'private, max-age=3600'); }));
+  api.delete('/studio/media/:id', h(async (req) => {
+    const used = await one("SELECT title FROM creatives WHERE kind='page' AND status='published' AND (data->>'video_id')::int=$1 LIMIT 1", [id(req)]);
+    if (used) throw bad(`This video is on the live page "${used.title}". Take it off that page first.`);
+    await q('DELETE FROM studio_media WHERE id=$1', [id(req)]); return {};
+  }));
   // Background music for videos. Routes come before /studio/:id so "music" is not read as an id.
   api.get('/studio/music', h(() => q('SELECT id, name, mime, size, created_at FROM music_tracks ORDER BY id DESC')));
   api.post('/studio/music', express.raw({ type: () => true, limit: studio.MUSIC_MAX_BYTES }), h(async (req) => {
