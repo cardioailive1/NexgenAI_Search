@@ -21,7 +21,7 @@ services:
       - { key: NEXGEN_MODEL, value: nexgen-pro-v1 }
       - { key: ANTHROPIC_API_KEY, sync: false }       # optional, used only when NEXGEN_API_KEY is empty
       - { key: BRAVE_SEARCH_API_KEY, sync: false }
-      - { key: RUNWAY_API_KEY, sync: false }          # optional: AI footage in Studio (dev.runway.com), about $0.10 a second at 720p
+      - { key: RUNWAY_API_KEY, sync: false }          # optional: AI footage and voice-overs in Studio (dev.runwayml.com)
       - { key: RESEND_API_KEY, sync: false }
       - { key: EMAIL_FROM, sync: false }              # Corverxis <sales@yourdomain.com>, domain verified in Resend
       - { key: EMAIL_REPLY_TO, sync: false }
@@ -32,6 +32,7 @@ services:
       - { key: BING_SITE_VERIFICATION, sync: false }   # optional: code from Bing Webmaster Tools
       - { key: DAILY_WEB_SEARCHES, value: 500 }       # spending limits
       - { key: DAILY_VIDEO_CLIPS, value: 5 }
+      - { key: DAILY_VOICEOVERS, value: 30 }
       - { key: DAILY_AI_CALLS, value: 1000 }
 
   - type: web

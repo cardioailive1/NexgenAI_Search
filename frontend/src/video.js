@@ -1,5 +1,5 @@
 // Animated videos made from a Studio video plan: each scene's words on the brand's navy, with captions,
-// drawn on a canvas and recorded in the browser. No server or extra service is needed.
+// drawn on a canvas and recorded in the browser, with the voice-over and background music mixed in when there are any.
 const SIZE = { '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [1080, 1080] };
 const NAVY = '#021830', CYAN = '#02D3FC', TEAL = '#068FAF', STEEL = '#598DA3', WHITE = '#FFFFFF', SOFT = '#B9D3E0';
 const END = 3; // seconds for the closing card
@@ -63,23 +63,64 @@ export function drawFrame(cx, plan, t) {
   cx.fillStyle = 'rgba(255,255,255,0.12)'; cx.fillRect(0, H - u * 0.8, W, u * 0.8); cx.fillStyle = CYAN; cx.fillRect(0, H - u * 0.8, W * Math.min(1, t / total), u * 0.8);
 }
 
-/** Sets up a canvas for a plan; returns controls to play a preview or record a file. */
-export function mount(canvas, plan) {
-  const [W, H] = SIZE[plan.aspect] || SIZE['16:9']; canvas.width = W; canvas.height = H; const cx = canvas.getContext('2d'); const { total } = timeline(plan.scenes);
-  let raf = 0; const stop = () => { cancelAnimationFrame(raf); raf = 0; };
-  const run = (onEnd) => { stop(); const t0 = performance.now(); const tick = () => { const t = (performance.now() - t0) / 1000; drawFrame(cx, plan, Math.min(t, total)); if (t < total) raf = requestAnimationFrame(tick); else { raf = 0; drawFrame(cx, plan, Math.min(1.2, total)); onEnd?.(); } }; tick(); };
+/** Decodes audio bytes for the video. Returns null for anything that will not decode. */
+let decoder;
+export async function decode(buf) {
+  try { decoder ||= new (window.AudioContext || window.webkitAudioContext)(); return await decoder.decodeAudioData(buf); } catch { return null; }
+}
+
+const VOICE_LEAD = 0.25; // seconds into a scene before its line starts
+/**
+ * Sets up a canvas for a plan; returns controls to play a preview or record a file.
+ * sound: { voices: [AudioBuffer|null per scene], music: AudioBuffer|null, volume: 0..1 }. A scene grows to fit its spoken line.
+ */
+export function mount(canvas, plan0, sound = {}) {
+  const voices = sound.voices || []; const music = sound.music || null; const vol = Math.min(1, Math.max(0, sound.volume ?? 0.3));
+  const plan = { ...plan0, scenes: plan0.scenes.map((x, i) => ({ ...x, seconds: Math.max(x.seconds, voices[i] ? Math.ceil((voices[i].duration + VOICE_LEAD + 0.35) * 10) / 10 : 0) })) };
+  const hasSound = !!(music || voices.some(Boolean));
+  const [W, H] = SIZE[plan.aspect] || SIZE['16:9']; canvas.width = W; canvas.height = H; const cx = canvas.getContext('2d'); const { at, total } = timeline(plan.scenes);
+  let raf = 0, ctx = null;
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; if (ctx) { ctx.close().catch(() => {}); ctx = null; } };
+  /** Builds the sound for one run; returns the start time on the audio clock. */
+  const sound0 = (dest) => {
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); const out = ctx.createGain(); out.connect(ctx.destination); if (dest) out.connect(dest(ctx));
+    const t0 = ctx.currentTime + 0.15;
+    if (music) {
+      const src = ctx.createBufferSource(); src.buffer = music; src.loop = true; const g = ctx.createGain(); src.connect(g).connect(out);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.8);
+      // Music dips under each spoken line so the words stay clear.
+      at.forEach((x, i) => { const v = voices[i]; if (!v) return; const a = t0 + x.start + VOICE_LEAD, b = a + v.duration;
+        g.gain.setValueAtTime(vol, Math.max(t0 + 0.8, a - 0.3)); g.gain.linearRampToValueAtTime(vol * 0.35, a); g.gain.setValueAtTime(vol * 0.35, b); g.gain.linearRampToValueAtTime(vol, b + 0.4); });
+      g.gain.setValueAtTime(vol, t0 + total - 1.6); g.gain.linearRampToValueAtTime(0, t0 + total); src.start(t0); src.stop(t0 + total + 0.05);
+    }
+    at.forEach((x, i) => { const v = voices[i]; if (!v) return; const src = ctx.createBufferSource(); src.buffer = v; src.connect(out); src.start(t0 + x.start + VOICE_LEAD); });
+    return t0;
+  };
+  const run = (onEnd, dest) => {
+    stop(); let clock;
+    if (hasSound) { const t0 = sound0(dest); const c = ctx; clock = () => c.currentTime - t0; } else { const t0 = performance.now(); clock = () => (performance.now() - t0) / 1000; }
+    const tick = () => { const t = Math.max(0, clock()); drawFrame(cx, plan, Math.min(t, total)); if (t < total) raf = requestAnimationFrame(tick); else { const c = ctx; raf = 0; ctx = null; drawFrame(cx, plan, Math.min(1.2, total)); onEnd?.(); setTimeout(() => c?.close().catch(() => {}), 400); } };
+    tick();
+  };
   drawFrame(cx, plan, Math.min(1.2, total));
   return {
-    total, stop, play: (onEnd) => run(onEnd),
+    total, hasSound, stop, play: (onEnd) => run(onEnd),
     /** Records the whole video in real time. Resolves to { url, type, ext }. MP4 where the browser can, otherwise WebM. */
     record: () => new Promise((resolve, reject) => {
       if (!canvas.captureStream || !window.MediaRecorder) return reject(new Error('This browser cannot record video. Try Chrome, Edge or Safari.'));
-      const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+      const types = hasSound ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+      const type = types.find((t) => MediaRecorder.isTypeSupported(t));
       if (!type) return reject(new Error('This browser cannot record video. Try Chrome, Edge or Safari.'));
-      const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 6_000_000 }); const parts = [];
-      rec.ondataavailable = (e) => e.data.size && parts.push(e.data); rec.onerror = (e) => reject(e.error || new Error('Recording failed.'));
-      rec.onstop = () => { const blob = new Blob(parts, { type: type.split(';')[0] }); resolve({ url: URL.createObjectURL(blob), type: blob.type, ext: blob.type.includes('mp4') ? 'mp4' : 'webm' }); };
-      rec.start(250); run(() => setTimeout(() => rec.stop(), 150));
+      const stream = canvas.captureStream(30); let rec; const parts = [];
+      const start = (audioDest) => {
+        rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000, ...(hasSound && { audioBitsPerSecond: 160_000 }) });
+        rec.ondataavailable = (e) => e.data.size && parts.push(e.data); rec.onerror = (e) => reject(e.error || new Error('Recording failed.'));
+        rec.onstop = () => { const blob = new Blob(parts, { type: type.split(';')[0] }); resolve({ url: URL.createObjectURL(blob), type: blob.type, ext: blob.type.includes('mp4') ? 'mp4' : 'webm' }); };
+        rec.start(250);
+      };
+      if (!hasSound) { start(); return run(() => setTimeout(() => rec.stop(), 150)); }
+      // The audio track joins the canvas stream before recording starts, so the file has both from the first frame.
+      run(() => setTimeout(() => rec.stop(), 150), (c) => { const d = c.createMediaStreamDestination(); d.stream.getAudioTracks().forEach((t) => stream.addTrack(t)); start(); return d; });
     }),
   };
 }

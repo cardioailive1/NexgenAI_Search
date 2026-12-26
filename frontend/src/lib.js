@@ -22,6 +22,15 @@ export async function api(method, path, body) {
   if (!r.ok || d === null) throw new Error(d?.error || 'Something went wrong. Please try again.');
   return d;
 }
+/** Sends a file's bytes as they are, such as a music track. */
+export async function upload(path, file) {
+  let r; try { r = await fetch(`${window.API_URL || ''}/api${path}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream', ...(tok && { authorization: `Bearer ${tok}` }) }, body: file }); }
+  catch { throw new Error("Can't reach the server. Check your connection and try again."); }
+  const d = await r.json().catch(() => null); if (r.status === 413) throw new Error('That file is too large. Upload a track under 20 MB.');
+  if (!r.ok || d === null) throw new Error(d?.error || 'Something went wrong. Please try again.'); return d;
+}
+/** Fetches a signed-in file's bytes. */
+export async function bytes(path) { const r = await fetch(`${window.API_URL || ''}/api${path}`, { headers: tok ? { authorization: `Bearer ${tok}` } : {} }); if (!r.ok) throw new Error('Could not load the file.'); return r.arrayBuffer(); }
 /** A signed-in download, such as a video file, as a local address the page can play. */
 export async function blobUrl(path) { const r = await fetch(`${window.API_URL || ''}/api${path}`, { headers: tok ? { authorization: `Bearer ${tok}` } : {} }); if (!r.ok) throw new Error('Could not load the file.'); return URL.createObjectURL(await r.blob()); }
 export const get = (p) => api('GET', p); export const post = (p, b = {}) => api('POST', p, b); export const put = (p, b) => api('PUT', p, b); export const del = (p) => api('DELETE', p);

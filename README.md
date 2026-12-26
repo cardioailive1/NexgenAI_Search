@@ -21,7 +21,7 @@ If the site build says it needs `API_URL`, set `API_URL` on **nexgenai-search** 
 | Key on nexgenai-search-api | What it turns on |
 |---|---|
 | `NEXGEN_API_KEY` (create it at nexgenaiconsole.com) | Search answers, written emails, articles, the agent builder. `ANTHROPIC_API_KEY` works instead. |
-| `RUNWAY_API_KEY` (optional) | AI footage in Studio. About $0.10 a second at 720p; `DAILY_VIDEO_CLIPS` caps clips a day. |
+| `RUNWAY_API_KEY` (optional) | AI footage and voice-overs in Studio. About $0.10 a second at 720p; `DAILY_VIDEO_CLIPS` caps clips a day. |
 | `BRAVE_SEARCH_API_KEY` | The Web tab and the Scout agent. Paid per search; `DAILY_WEB_SEARCHES` caps it. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Sending email. Verify your domain in Resend first. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card payments. Point a Stripe webhook at `<API address>/api/hooks/stripe` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`. |
@@ -74,9 +74,10 @@ Scout looks for the people who decide on a purchase, not just the company. Set t
 
 - **Landing pages**: headline, sections and a button. **Save and publish** puts it live at `/l/<name>`, in the sitemap and search engines; its form sends leads (source **landing**) with the product attached.
 - **Ad copy** for Google search ads, Meta and LinkedIn, kept within each platform's character limits. **Copy all** for pasting into the ad platforms, or **Use as an ad in our search** to add it to Ads here.
-- **Videos**: a script and storyboard (scenes with words on screen, narration and what we see), downloadable as text; an **animated video** made in the browser from the scenes, with captions, in the brand colours (MP4 in Safari and recent Chrome, WebM elsewhere; no sound); and **AI footage**, a filmed-style clip from a written description through Runway's video API.
+- **Sound**: a **voice-over** that reads each scene's narration in one of Runway's preset voices (scenes stretch to fit their line), and **background music** from tracks you upload. Upload only music you own or have a licence to use in ads; the upload asks you to confirm. Music loops to fit, dips under the voice and fades out at the end. Both are mixed into the preview and the recorded file.
+- **Videos**: a script and storyboard (scenes with words on screen, narration and what we see), downloadable as text; an **animated video** made in the browser from the scenes, with captions, in the brand colours, with the voice-over and music (MP4 in Safari and recent Chrome, WebM elsewhere); and **AI footage**, a filmed-style clip from a written description through Runway's video API.
 
-AI footage needs `RUNWAY_API_KEY` from dev.runway.com. Runway charges about $0.10 a second at 720p, so an 8-second clip is about $0.80; the button shows the estimate and asks first. Only admins can start a clip, `DAILY_VIDEO_CLIPS` (default 5) caps clips a day, and finished clips are downloaded and kept, because Runway's links expire. The model is set by `RUNWAY_VIDEO_MODEL` (default `gemini_omni_flash_1.1`). Without an AI key, drafts are plain templates made from the product facts.
+Voice-overs and AI footage need `RUNWAY_API_KEY` from https://dev.runwayml.com (add credits under Billing; $10 minimum). Voice-overs use Eleven v4 Turbo (`RUNWAY_VOICE_MODEL`) at about $0.03 per 1,000 characters, roughly a cent a video; `DAILY_VOICEOVERS` (default 30) caps them a day. OpenAI's speech API is not used because it shuts down on January 6, 2027. Runway charges about $0.10 a second at 720p, so an 8-second clip is about $0.80; the button shows the estimate and asks first. Only admins can start a clip, `DAILY_VIDEO_CLIPS` (default 5) caps clips a day, and finished clips are downloaded and kept, because Runway's links expire. The model is set by `RUNWAY_VIDEO_MODEL` (default `gemini_omni_flash_1.1`). Without an AI key, drafts are plain templates made from the product facts.
 
 ## Free tools that bring in leads
 

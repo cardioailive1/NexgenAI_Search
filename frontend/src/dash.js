@@ -1,5 +1,5 @@
-import { html, $, root, get, post, put, del, acts, go, values, toast, drawer, closeDrawer, money, date, ago, title, setToken, icon, themeBtn, overlay, flip, blobUrl } from './lib.js';
-import { mount as mountVideo } from './video.js';
+import { html, $, root, get, post, put, del, acts, go, values, toast, drawer, closeDrawer, money, date, ago, title, setToken, icon, themeBtn, overlay, flip, blobUrl, upload, bytes } from './lib.js';
+import { mount as mountVideo, decode } from './video.js';
 
 let me, setup, prods = [];
 const NAV = [['', 'Overview'], ['agents', 'Agents'], ['leads', 'Leads'], ['pipeline', 'Pipeline'], ['outbox', 'Outbox'], ['revenue', 'Revenue'], ['ads', 'Ads'], ['content', 'Content'], ['studio', 'Studio'], ['products', 'Products'], ['index', 'Search index'], ['settings', 'Settings']];
@@ -194,7 +194,7 @@ acts.studio_new = async () => { const o = await studioOpts(); drawer('Make somet
 acts.studio_make = async (f) => { const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Writing…'; try { const c = await post('/studio', values(f)); toast(c.made_by === 'ai' ? 'Draft written' : 'Draft made from a template'); await again(); openStudio(c.id); } finally { b.disabled = false; b.textContent = 'Make draft'; } };
 acts.studio_open = (el) => openStudio(Number(el.dataset.id));
 let pollT; async function openStudio(id) {
-  clearTimeout(pollT); const [c, o] = await Promise.all([get(`/studio/${id}`), studioOpts()]); const d = c.data; const L = o.limits;
+  clearTimeout(pollT); studioVid?.v.stop(); const [c, o] = await Promise.all([get(`/studio/${id}`), studioOpts()]); const d = c.data; const L = o.limits; const tracks = c.kind === 'video' ? await get('/studio/music') : [];
   const top = html`<label>Title<input name="title" value="${c.title}" maxlength="120"></label>`;
   let body;
   if (c.kind === 'page') {
@@ -211,10 +211,23 @@ let pollT; async function openStudio(id) {
   } else {
     const scenes = [...d.scenes, ...Array(Math.max(0, Math.min(10, d.scenes.length + 1) - d.scenes.length)).fill({ seconds: 3, on_screen: '', narration: '', visual: '' })];
     const est = (d.footage_seconds * o.usd_per_second).toFixed(2);
+    const chars = d.scenes.reduce((n, x) => n + (x.narration || '').length, 0); const vest = Math.max(0.01, chars / 1000 * o.voice_usd_per_1k).toFixed(2);
     body = html`${top}<div class="two"><label>Shape<select name="data.aspect">${o.aspects.map((a) => opt(a, { '16:9': 'Wide 16:9 (YouTube, websites)', '9:16': 'Tall 9:16 (Reels, TikTok, Shorts)', '1:1': 'Square 1:1 (feeds)' }[a], a === d.aspect))}</select></label></div>
       <h3>Script and storyboard</h3>${scenes.map((x, i) => html`<fieldset class="fs"><legend>Scene ${i + 1}</legend><div class="two"><label>Words on screen<input name="data.scenes.${i}.on_screen" value="${x.on_screen}" maxlength="70"></label><label>Seconds<input name="data.scenes.${i}.seconds" type="number" min="2" max="8" value="${x.seconds}"></label></div><label>Narration<textarea name="data.scenes.${i}.narration" maxlength="240" rows="2">${x.narration}</textarea></label><label>What we see<input name="data.scenes.${i}.visual" value="${x.visual}" maxlength="240"></label></fieldset>`)}
       <div class="acts"><button class="go">Save</button><button type="button" data-do="studio_script" data-id="${c.id}">Download script</button><button type="button" class="danger" data-do="studio_del" data-id="${c.id}">Delete</button></div>
-      <section class="sec"><h3>Animated video</h3><p class="small mute">Made in your browser from the scenes above, with captions, in the brand colours. Save your changes first.</p><canvas id="vid" class="vid" aria-label="Video preview"></canvas><div class="acts" style="margin-top:10px"><button type="button" data-do="vid_play">Play preview</button><button type="button" class="go" data-do="vid_rec">Make video file</button></div><p id="vidout" class="small" aria-live="polite"></p></section>
+      <section class="sec"><h3>Sound</h3>
+        <h4>Voice-over</h4><p class="small mute">A natural voice reads each scene's narration, made by Runway. Scenes stretch to fit their line.</p>
+        <div class="two"><label>Voice<select name="data.voice">${o.voices.map((v) => opt(v, v, v === d.voice))}</select></label></div>
+        ${(() => { const lines = c.voice_lines || []; if (!lines.length) return ''; const stale = d.scenes.some((x, i) => x.narration && !lines.find((l) => l.scene === i && l.narration === x.narration));
+          return html`<p class="small ${stale ? 'st warn' : ''}">${stale ? `Some narration changed after the voice-over was made, so those scenes are silent. Make it again to match.` : `Voice-over ready: ${lines[0].voice} reads ${lines.length} ${lines.length === 1 ? 'scene' : 'scenes'}.`}</p>`; })()}
+        ${o.footage ? html`<div class="acts"><button type="button" data-do="voice_make" data-id="${c.id}" data-est="${vest}">${(c.voice_lines || []).length ? 'Make voice-over again' : 'Make voice-over'}, about $${vest}</button>${(c.voice_lines || []).length ? html`<button type="button" data-do="voice_del" data-id="${c.id}">Remove voice-over</button>` : ''}</div>` : html`<p class="small mute">To turn this on, add RUNWAY_API_KEY on Render. It costs about $${o.voice_usd_per_1k.toFixed(2)} per 1,000 characters, roughly a cent a video.</p>`}
+        <h4 style="margin-top:18px">Background music</h4>
+        <div class="two"><label>Track<select name="data.music_id">${opt('', 'No music', !d.music_id)}${tracks.map((t) => opt(t.id, t.name, t.id === d.music_id))}</select></label><label>Volume<select name="data.music_volume">${[[0.15, 'Quiet'], [0.3, 'Medium'], [0.5, 'Loud']].map(([v, n]) => opt(v, n, Math.abs(v - d.music_volume) < 0.01))}${[0.15, 0.3, 0.5].some((v) => Math.abs(v - d.music_volume) < 0.01) ? '' : opt(d.music_volume, `${Math.round(d.music_volume * 100)}%`, true)}</select></label></div>
+        <fieldset class="fs"><legend>Add a track</legend><p class="small mute">Only music you own or have a licence to use in ads, such as royalty-free tracks. MP3, WAV, M4A or OGG, up to 20 MB. It loops to fit the video and dips under the voice.</p>
+          <label>Audio file<input type="file" id="musicfile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"></label><label class="check"><input type="checkbox" id="musiclic"> I own this music or have a licence to use it in ads</label>
+          <div class="acts"><button type="button" data-do="music_up" data-id="${c.id}">Upload track</button>${d.music_id && tracks.find((t) => t.id === d.music_id) ? html`<button type="button" class="danger" data-do="music_del" data-id="${c.id}" data-t="${d.music_id}">Delete this track</button>` : ''}</div></fieldset>
+      </section>
+      <section class="sec"><h3>Animated video</h3><p class="small mute">Made in your browser from the scenes above, with captions, in the brand colours, with the voice-over and music. Save your changes first.</p><canvas id="vid" class="vid" aria-label="Video preview"></canvas><div class="acts" style="margin-top:10px"><button type="button" data-do="vid_play">Play preview</button><button type="button" class="go" data-do="vid_rec">Make video file</button></div><p id="vidout" class="small" aria-live="polite"></p></section>
       <section class="sec"><h3>AI footage</h3><p class="small mute">A filmed-style clip from the description below, made by an AI video model through Runway. No text, logos or real people.</p><label>Footage description<textarea name="data.footage_prompt" maxlength="900" rows="4">${d.footage_prompt}</textarea></label><label>Length<select name="data.footage_seconds">${[4, 6, 8, 10].map((n) => opt(n, `${n} seconds`, n === d.footage_seconds))}</select></label>
         <div id="foot">${c.has_footage ? html`<video class="vid" controls playsinline data-src="/studio/${c.id}/footage"></video><p class="small"><a href="#" data-do="foot_dl" data-id="${c.id}">Download the clip</a></p>` : ''}
         ${c.footage_status === 'running' ? html`<p class="small st warn" role="status">Making the footage. This usually takes one to six minutes; this page checks by itself.</p>` : c.footage_status === 'failed' ? html`<p class="small st warn">The last try failed: ${c.footage_error}</p>` : ''}
@@ -224,11 +237,24 @@ let pollT; async function openStudio(id) {
   if (c.kind === 'video') {
     const plan = { ...d, scenes: d.scenes.length ? d.scenes : [{ seconds: 3, on_screen: c.product || 'Corverxis', narration: '', visual: '' }], product: c.product || 'Corverxis', url: `${location.host}/p/${c.product_slug || ''}` };
     const v = mountVideo($('#vid'), plan); studioVid = { v, title: c.title };
+    loadSound(c, plan);
     const el = document.querySelector('#foot video[data-src]'); if (el) blobUrl(el.dataset.src).then((u) => { el.src = u; }).catch((e) => toast(e.message, true));
     if (c.footage_status === 'running') pollT = setTimeout(() => { if (document.querySelector(`form[data-do=studio_save][data-id="${c.id}"]`)) openStudio(c.id); }, 10_000);
   }
 }
 let studioVid;
+/** Loads the voice-over lines that still match their scene, and the chosen music, then remounts the preview with sound. */
+async function loadSound(c, plan) {
+  const d = c.data; const lines = (c.voice_lines || []).filter((l) => d.scenes[l.scene]?.narration === l.narration);
+  if (!lines.length && !d.music_id) return; const out = $('#vidout'); if (out) out.textContent = 'Loading sound…';
+  try {
+    const voices = []; await Promise.all(lines.map(async (l) => { voices[l.scene] = await decode(await bytes(`/studio/${c.id}/voice/${l.scene}`)); }));
+    const music = d.music_id ? await bytes(`/studio/music/${d.music_id}`).then(decode).catch(() => null) : null;
+    const canvas = $('#vid'); if (!canvas || !document.querySelector(`form[data-do=studio_save][data-id="${c.id}"]`)) return;
+    studioVid?.v.stop(); studioVid = { v: mountVideo(canvas, plan, { voices, music, volume: d.music_volume }), title: c.title };
+    if (out) out.textContent = d.music_id && !music ? 'The music track could not be played, so the video has no music.' : `Sound ready. The video is about ${Math.ceil(studioVid.v.total)} seconds.`;
+  } catch (e) { if (out) out.textContent = `The sound could not be loaded: ${e.message}`; }
+}
 const studioBody = (f) => { const v = nested(values(f)); return { title: v.title, data: v.data }; };
 act('studio_save', async (f) => { await put(`/studio/${f.dataset.id}`, studioBody(f)); openStudio(Number(f.dataset.id)); }, 'Saved');
 act('studio_status', async (b) => { const f = b.closest('form'); await put(`/studio/${b.dataset.id}`, { ...studioBody(f), status: b.dataset.s }); openStudio(Number(b.dataset.id)); }, null);
@@ -238,6 +264,12 @@ acts.studio_copy = async (b) => { const c = await get(`/studio/${b.dataset.id}`)
 acts.studio_script = async (b) => { const c = await get(`/studio/${b.dataset.id}`); let t = 0; const lines = c.data.scenes.map((x, i) => { const r = `Scene ${i + 1} (${t}s to ${t + x.seconds}s)\nOn screen: ${x.on_screen}\nNarration: ${x.narration}\nVisual: ${x.visual}\n`; t += x.seconds; return r; }); const blob = new Blob([`${c.title}\nShape: ${c.data.aspect}. Length: about ${t} seconds.\n\n${lines.join('\n')}\nAI footage description: ${c.data.footage_prompt}\n`], { type: 'text/plain' }); const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${c.title.replace(/[^\w -]+/g, '').slice(0, 60) || 'script'}.txt` }); a.click(); };
 acts.vid_play = (b) => { if (!studioVid) return; b.disabled = true; studioVid.v.play(() => { b.disabled = false; }); };
 acts.vid_rec = async (b) => { if (!studioVid) return; const out = $('#vidout'); b.disabled = true; out.textContent = `Recording, about ${Math.ceil(studioVid.v.total)} seconds. Keep this tab open.`; try { const r = await studioVid.v.record(); out.innerHTML = html`Ready. <a href="${r.url}" download="${studioVid.title.replace(/[^\w -]+/g, '').slice(0, 60) || 'video'}.${r.ext}">Download the ${r.ext.toUpperCase()} file</a>${r.ext === 'webm' ? ' (this browser saves WebM; Safari and recent Chrome save MP4)' : ''}.`; } catch (e) { out.textContent = e.message; } finally { b.disabled = false; } };
+acts.voice_make = async (b) => { if (!confirm(`Make the voice-over? Runway will charge about $${b.dataset.est}.`)) return; const f = b.closest('form'); b.disabled = true; const t = b.textContent; b.textContent = 'Making the voice-over…';
+  try { await put(`/studio/${b.dataset.id}`, studioBody(f)); await post(`/studio/${b.dataset.id}/voice`, { voice: f.elements['data.voice'].value }); toast('Voice-over ready'); openStudio(Number(b.dataset.id)); } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = t; } };
+acts.voice_del = async (b) => { if (!confirm('Remove the voice-over from this video?')) return; await del(`/studio/${b.dataset.id}/voice`); toast('Voice-over removed'); openStudio(Number(b.dataset.id)); };
+acts.music_up = async (b) => { const f = b.closest('form'); const file = $('#musicfile').files[0]; if (!file) return toast('Choose an audio file first.', true); if (!$('#musiclic').checked) return toast('Confirm that you own the music or have a licence for it.', true);
+  b.disabled = true; try { const t = await upload(`/studio/music?licensed=yes&name=${encodeURIComponent(file.name)}`, file); const v = studioBody(f); v.data.music_id = t.id; await put(`/studio/${b.dataset.id}`, v); toast('Track added to this video'); openStudio(Number(b.dataset.id)); } catch (e) { toast(e.message, true); b.disabled = false; } };
+acts.music_del = async (b) => { if (!confirm('Delete this track? Other videos using it will have no music.')) return; await del(`/studio/music/${b.dataset.t}`); const f = b.closest('form'); const v = studioBody(f); v.data.music_id = null; await put(`/studio/${b.dataset.id}`, v); toast('Track deleted'); openStudio(Number(b.dataset.id)); };
 acts.foot_make = async (b) => { if (!confirm(`Make AI footage? Runway will charge about $${b.dataset.est} for this clip.`)) return; const f = b.closest('form'); await put(`/studio/${b.dataset.id}`, studioBody(f)); await post(`/studio/${b.dataset.id}/footage`); toast('Making the footage'); openStudio(Number(b.dataset.id)); };
 acts.foot_dl = async (a, e) => { e?.preventDefault(); const u = await blobUrl(`/studio/${a.dataset.id}/footage`); Object.assign(document.createElement('a'), { href: u, download: 'footage.mp4' }).click(); };
 // Pipeline

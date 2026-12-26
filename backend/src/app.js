@@ -266,8 +266,19 @@ export function createApp() {
 
   // ── Content ────────────────────────────────────────────────────────
   // ── Studio: landing pages, ad copy and videos ─────────────────────
-  const studioRow = async (id) => found(await one('SELECT c.*, p.name product, p.slug product_slug, a.name agent, EXISTS (SELECT 1 FROM creative_files f WHERE f.creative_id=c.id) has_footage FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE c.id=$1', [id]));
-  api.get('/studio/options', h(() => ({ kinds: studio.KINDS, aspects: studio.ASPECTS, limits: studio.LIMITS, ai: !!status().ai, footage: !!status().footage, usd_per_second: studio.FOOTAGE_USD_PER_SECOND })));
+  const studioRow = async (id) => found(await one(`SELECT c.*, p.name product, p.slug product_slug, a.name agent, EXISTS (SELECT 1 FROM creative_files f WHERE f.creative_id=c.id) has_footage, COALESCE((SELECT json_agg(json_build_object('scene', v.scene, 'narration', v.narration, 'voice', v.voice) ORDER BY v.scene) FROM creative_voice v WHERE v.creative_id=c.id), '[]') voice_lines FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE c.id=$1`, [id]));
+  api.get('/studio/options', h(() => ({ kinds: studio.KINDS, aspects: studio.ASPECTS, limits: studio.LIMITS, ai: !!status().ai, footage: !!status().footage, usd_per_second: studio.FOOTAGE_USD_PER_SECOND, voices: studio.VOICES, voice_usd_per_1k: studio.VOICE_USD_PER_1K })));
+  // Background music for videos. Routes come before /studio/:id so "music" is not read as an id.
+  api.get('/studio/music', h(() => q('SELECT id, name, mime, size, created_at FROM music_tracks ORDER BY id DESC')));
+  api.post('/studio/music', express.raw({ type: () => true, limit: studio.MUSIC_MAX_BYTES }), h(async (req) => {
+    if (req.query.licensed !== 'yes') throw bad('Confirm that you own this music or have a licence to use it in ads.');
+    const bytes = Buffer.isBuffer(req.body) ? req.body : null; const mime = studio.audioType(bytes);
+    if (!mime) throw bad('Upload an MP3, WAV, M4A, OGG, FLAC or WebM audio file.');
+    const name = str(req.query.name, 120).replace(/\.[a-z0-9]{2,4}$/i, '') || 'Music';
+    return one('INSERT INTO music_tracks (name,mime,bytes,size,uploaded_by) VALUES ($1,$2,$3,$4,$5) RETURNING id, name, mime, size, created_at', [name, mime, bytes, bytes.length, req.user?.id || null]);
+  }));
+  api.get('/studio/music/:id', h(async (req, res) => { const f = await one('SELECT mime, bytes FROM music_tracks WHERE id=$1', [id(req)]); if (!f) throw bad('Track not found.', 404); res.set('Cache-Control', 'private, max-age=86400').type(f.mime).send(f.bytes); }));
+  api.delete('/studio/music/:id', h(async (req) => { await q('DELETE FROM music_tracks WHERE id=$1', [id(req)]); return {}; }));
   api.get('/studio', h((req) => q(`SELECT c.id, c.kind, c.title, c.status, c.slug, c.footage_status, c.created_at, c.updated_at, p.name product, a.name agent
     FROM creatives c LEFT JOIN products p ON p.id=c.product_id LEFT JOIN agents a ON a.id=c.agent_id WHERE ($1::text IS NULL OR c.kind=$1) ORDER BY c.id DESC LIMIT 200`, [studio.KINDS[req.query.kind] ? req.query.kind : null])));
   api.post('/studio', h(async (req) => { const c = await studio.make({ kind: str(req.body.kind, 10), productId: Number(req.body.product_id) || 0, brief: str(req.body.brief, 600) }); return { ...(await studioRow(c.id)), made_by: c.made_by }; }));
@@ -284,6 +295,9 @@ export function createApp() {
   api.delete('/studio/:id', h(async (req) => { const c = await one('DELETE FROM creatives WHERE id=$1 RETURNING kind,status', [id(req)]); if (c?.kind === 'page' && c.status === 'published') seo.changed(); return {}; }));
   api.post('/studio/:id/footage', requireAdmin, h(async (req) => { await studio.startFootage(id(req)); return studioRow(id(req)); }));
   api.get('/studio/:id/footage', h(async (req, res) => { const f = await one('SELECT mime, bytes FROM creative_files WHERE creative_id=$1', [id(req)]); if (!f) throw bad('No footage yet.', 404); res.set('Cache-Control', 'private, max-age=3600').type(f.mime).send(f.bytes); }));
+  api.post('/studio/:id/voice', h(async (req) => { await studio.makeVoice(id(req), str(req.body.voice, 30)); return studioRow(id(req)); }));
+  api.delete('/studio/:id/voice', h(async (req) => { await q('DELETE FROM creative_voice WHERE creative_id=$1', [id(req)]); return studioRow(id(req)); }));
+  api.get('/studio/:id/voice/:scene', h(async (req, res) => { const f = await one('SELECT mime, bytes FROM creative_voice WHERE creative_id=$1 AND scene=$2', [id(req), Number(req.params.scene) || 0]); if (!f) throw bad('No voice-over for this scene.', 404); res.set('Cache-Control', 'private, max-age=3600').type(f.mime).send(f.bytes); }));
   api.post('/studio/:id/search-ad', h(async (req) => {
     const c = found(await one("SELECT * FROM creatives WHERE id=$1 AND kind='ad'", [id(req)])); if (!c.product_id) throw bad('This ad copy has no product.');
     const g = c.data.google || {}; if (!g.headlines?.length || !g.descriptions?.length) throw bad('Add at least one Google headline and description first.');

@@ -16,6 +16,8 @@ const RULES = `Write like a helpful person: short, plain, specific, no hype, no 
 
 export const KINDS = { page: 'Landing page', ad: 'Ad copy', video: 'Video' };
 export const ASPECTS = ['16:9', '9:16', '1:1'];
+/** Runway's preset voices offered for voice-overs (all of them work with the Eleven voice models). */
+export const VOICES = ['Maya', 'James', 'Rachel', 'Noah', 'Ella', 'Benjamin', 'Katie', 'Tom', 'Claudia', 'Vincent', 'Leslie', 'Frank'];
 /** Ad text limits, as the platforms set them. */
 export const LIMITS = { google_headline: 30, google_description: 90, meta_primary: 125, meta_headline: 40, meta_description: 30, linkedin_intro: 150, linkedin_headline: 70 };
 
@@ -34,7 +36,9 @@ export function clean(kind, d = {}) {
   }
   const scenes = (Array.isArray(d.scenes) ? d.scenes : []).map((x) => ({ seconds: Math.min(8, Math.max(2, Math.round(Number(x?.seconds) || 4))), on_screen: s(x?.on_screen, 70), narration: s(x?.narration, 240), visual: s(x?.visual, 240) }))
     .filter((x) => x.on_screen || x.narration).slice(0, 10);
-  return { aspect: ASPECTS.includes(d.aspect) ? d.aspect : '16:9', scenes, footage_prompt: s(d.footage_prompt, 900), footage_seconds: [4, 6, 8, 10].includes(Number(d.footage_seconds)) ? Number(d.footage_seconds) : 8 };
+  const vol = Number(d.music_volume);
+  return { aspect: ASPECTS.includes(d.aspect) ? d.aspect : '16:9', scenes, voice: VOICES.includes(d.voice) ? d.voice : VOICES[0],
+    music_id: Number.isInteger(Number(d.music_id)) && Number(d.music_id) > 0 ? Number(d.music_id) : null, music_volume: vol >= 0.05 && vol <= 1 ? Math.round(vol * 100) / 100 : 0.3, footage_prompt: s(d.footage_prompt, 900), footage_seconds: [4, 6, 8, 10].includes(Number(d.footage_seconds)) ? Number(d.footage_seconds) : 8 };
 }
 
 /** Made from the facts alone, when no AI key is set. Honest and plain. */
@@ -127,3 +131,58 @@ export async function checkFootage({ id = null } = {}) {
   }
   return rows.length;
 }
+
+// ── Voice-over through Runway's text-to-speech ─────────────────────
+/** Price per 1,000 characters for Eleven v4 Turbo on Runway, for the estimate shown first. */
+export const VOICE_USD_PER_1K = 0.03;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fail = (m, code = 400) => Object.assign(new Error(m), { expose: true, code });
+
+async function speak(text, voice, prev, next) {
+  const r = await fetch(`${RUNWAY}/text_to_speech`, { method: 'POST', headers: runwayHeaders(), signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({ model: cfg.runwayVoiceModel, promptText: text, voice: { type: 'runway-preset', presetId: voice }, languageCode: 'en', ...(prev && { previousText: prev }), ...(next && { nextText: next }) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) throw fail(`The voice service refused the request: ${s(j.error || j.message || r.status, 200)}`, 502);
+  const until = Date.now() + 120_000;
+  while (Date.now() < until) {
+    await sleep(cfg.allowPrivateFetch ? 5 : 1500);
+    const t = await fetch(`${RUNWAY}/tasks/${encodeURIComponent(j.id)}`, { headers: runwayHeaders(), signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => ({}));
+    if (t.status === 'SUCCEEDED') {
+      const url = Array.isArray(t.output) ? t.output[0] : null; if (!url) throw fail('The voice service returned no audio.', 502);
+      const a = await fetch(url, { signal: AbortSignal.timeout(60_000) }); if (!a.ok) throw fail(`Could not download the voice-over (${a.status}).`, 502);
+      const bytes = Buffer.from(await a.arrayBuffer()); if (bytes.length > 10_000_000) throw fail('A voice-over line came back larger than 10 MB.', 502);
+      const type = a.headers.get('content-type') || ''; return { bytes, mime: type.startsWith('audio/') ? type.split(';')[0] : audioType(bytes) || 'audio/mpeg' };
+    }
+    if (['FAILED', 'CANCELLED'].includes(t.status)) throw fail(`The voice-over failed: ${s(t.failure || t.failureCode || t.status, 200)}`, 502);
+  }
+  throw fail('The voice service took too long. Try again in a minute.', 504);
+}
+
+/** Makes a spoken line for every scene that has narration, in one voice, and keeps the audio. */
+export async function makeVoice(id, voice) {
+  if (!cfg.runwayKey) throw fail('Add RUNWAY_API_KEY on Render to make voice-overs.');
+  const c = await one("SELECT * FROM creatives WHERE id=$1 AND kind='video'", [id]); if (!c) throw fail('Video not found.', 404);
+  const v = VOICES.includes(voice) ? voice : c.data.voice || VOICES[0];
+  const lines = (c.data.scenes || []).map((x, i) => ({ i, text: s(x.narration, 240) })).filter((x) => x.text);
+  if (!lines.length) throw fail('Write narration for at least one scene first.');
+  if (!await spend('voice', cfg.dailyVoiceovers)) throw fail(`Today's limit of ${cfg.dailyVoiceovers} voice-overs is reached. Change DAILY_VOICEOVERS on Render to allow more.`, 429);
+  const made = await Promise.all(lines.map((x, k) => speak(x.text, v, lines[k - 1]?.text, lines[k + 1]?.text)));
+  await q('DELETE FROM creative_voice WHERE creative_id=$1', [id]);
+  for (const [k, x] of lines.entries()) await q('INSERT INTO creative_voice (creative_id,scene,narration,voice,mime,bytes) VALUES ($1,$2,$3,$4,$5,$6)', [id, x.i, x.text, v, made[k].mime, made[k].bytes]);
+  await q("UPDATE creatives SET data = jsonb_set(data, '{voice}', to_jsonb($2::text)), updated_at=now() WHERE id=$1", [id, v]);
+  return lines.length;
+}
+
+/** What kind of audio a file holds, from its first bytes; null if it is not audio we can play. */
+export function audioType(b) {
+  if (!b || b.length < 12) return null;
+  const a = (i, t) => b.subarray(i, i + t.length).toString('latin1') === t;
+  if (a(0, 'ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
+  if (a(0, 'RIFF') && a(8, 'WAVE')) return 'audio/wav';
+  if (a(0, 'OggS')) return 'audio/ogg';
+  if (a(0, 'fLaC')) return 'audio/flac';
+  if (a(4, 'ftyp')) return 'audio/mp4';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm';
+  return null;
+}
+export const MUSIC_MAX_BYTES = 20_000_000;
