@@ -6,6 +6,7 @@ import { webSearch, crawl, indexProducts, refreshTerms, search } from './search.
 import { readPage } from './fetchpage.js';
 import { saveLead, qualify, domainOf } from './leads.js';
 import { propose, dispatch } from './messages.js';
+import * as studio from './studio.js';
 import { createQuote, collect } from './billing.js';
 
 class NeedsSetup extends Error {}
@@ -194,6 +195,15 @@ const run = {
     const [title, ...rest] = text.split('\n'); const t = title.replace(/^[#\s*]+|\*+$/g, '').replace(/^Title:\s*/i, '').slice(0, 200);
     await q('INSERT INTO content (agent_id,product_id,title,body) VALUES ($1,$2,$3,$4)', [agent.id, p.id, t, rest.join('\n').trim()]); note(`Drafted "${t}"`);
     return `Drafted "${t}"`;
+  },
+
+  async studio(agent, note) {
+    const kinds = (Array.isArray(agent.config.kinds) && agent.config.kinds.length ? agent.config.kinds : ['page', 'ad', 'video']).filter((k) => studio.KINDS[k]);
+    const p = (await productOf(agent.product_id)) || await one("SELECT p.* FROM products p WHERE active ORDER BY (SELECT count(*) FROM creatives c WHERE c.product_id=p.id), sort LIMIT 1");
+    if (!p) throw new NeedsSetup('Add a product first.');
+    for (const kind of kinds) { const c = await studio.make({ kind, productId: p.id, brief: agent.instructions, agentId: agent.id }); note(`Drafted ${studio.KINDS[kind].toLowerCase()} for ${p.name}${c.made_by === 'template' ? ' (from a template; add an AI key for better copy)' : ''}`); }
+    await addTask(`studio-${new Date().toISOString().slice(0, 10)}`, `Review new drafts in Studio for ${p.name}`, '/app/studio');
+    return `Drafted ${kinds.length} for ${p.name}`;
   },
 
   async research(agent, note) {

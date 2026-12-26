@@ -5,7 +5,7 @@ import http from 'node:http';
 import dns from 'node:dns';
 const realLookup = dns.lookup; dns.lookup = (h, o, cb) => h === 'harborlaw.test' ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : realLookup(h, o, cb);
 Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL || 'postgres://pgt@localhost:5544/t', NODE_ENV: 'test', ADMIN_EMAIL: 'boss@corverxis.test', ADMIN_PASSWORD: 'correct-horse-battery', APP_URL: 'https://search.test',
-  ALLOW_PRIVATE_FETCH: 'true', BRAVE_SEARCH_API_KEY: 'k', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@corverxis.test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', WEBHOOK_KEY: 'hook', NEXGEN_API_KEY: '', ANTHROPIC_API_KEY: '' });
+  ALLOW_PRIVATE_FETCH: 'true', BRAVE_SEARCH_API_KEY: 'k', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@corverxis.test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', WEBHOOK_KEY: 'hook', NEXGEN_API_KEY: '', ANTHROPIC_API_KEY: '', RUNWAY_API_KEY: 'rk', DAILY_VIDEO_CLIPS: '2' });
 
 const { q, one, migrate, saveSettings, pool } = await import('../src/db.js');
 await q('DROP SCHEMA public CASCADE'); await q('CREATE SCHEMA public');
@@ -18,10 +18,13 @@ const { stripe } = await import('../src/billing.js');
 const { isPrivate, robotsAllows } = await import('../src/fetchpage.js');
 const { createApp } = await import('../src/app.js');
 
-const realFetch = fetch; const mails = []; let web = []; let mailFail = null;
+const runway = { started: [], checks: 0 }; const realFetch = fetch; const mails = []; let web = []; let mailFail = null;
 globalThis.fetch = async (u, o) => {
   if (String(u).startsWith('https://api.resend.com')) { if (mailFail) return new Response(JSON.stringify({ message: 'x' }), { status: mailFail }); mails.push(JSON.parse(o.body)); return new Response('{"id":"1"}'); }
   if (String(u).startsWith('https://api.search.brave.com')) return new Response(JSON.stringify({ web: { results: web } }));
+  if (String(u) === 'https://api.dev.runwayml.com/v1/text_to_video') { runway.started.push(JSON.parse(o.body)); return new Response(JSON.stringify({ id: `task${runway.started.length}` })); }
+  if (String(u).startsWith('https://api.dev.runwayml.com/v1/tasks/')) { runway.checks++; return new Response(JSON.stringify(runway.checks < 2 ? { status: 'RUNNING' } : { status: 'SUCCEEDED', output: ['https://cdn.runway.test/clip.mp4'] })); }
+  if (String(u) === 'https://cdn.runway.test/clip.mp4') return new Response(Buffer.from('fake-mp4-bytes'), { headers: { 'content-type': 'video/mp4' } });
   return realFetch(u, o);
 };
 let base, srv, site, token;
@@ -264,4 +267,43 @@ test('free tools: app finder, website check, leads from tools and search engine 
   const seo = await import('../src/seo.js');
   const pg = await seo.page('/tools/site-check'); assert.equal(pg.status, 200); assert.match(pg.head, /"@type":"WebApplication"/); assert.match(pg.head, /index,follow/);
   assert.match(await seo.sitemap(), /\/tools\/app-finder<\/loc>/); assert.match(await seo.llms(), /## Free tools/); assert.ok((await seo.publicUrls()).some((u) => u.endsWith('/tools/site-check')));
+});
+
+test('studio: landing pages, ad copy, video plans, publishing, search ads and AI footage', async () => {
+  const o = (await call('GET', '/api/studio/options')).data; assert.equal(o.footage, true); assert.equal(o.ai, false);
+  const legal = await one("SELECT id, slug FROM products WHERE slug='nexgen-legal'");
+  const pg = (await call('POST', '/api/studio', { kind: 'page', product_id: legal.id, brief: 'for small law firms' })).data;
+  assert.equal(pg.made_by, 'template'); assert.match(pg.slug, /^nexgen-legal-[a-f0-9]{6}$/); assert.match(pg.data.headline, /^NexGen Legal: /); assert.ok(pg.data.sections.length >= 1);
+  assert.equal((await call('GET', `/api/public/pages/${pg.slug}`, null, false)).status, 404, 'drafts are not public');
+  const edited = { title: 'Legal for small firms', data: { ...pg.data, headline: 'Draft contracts in minutes', sections: [{ heading: 'What it does', body: 'Drafts and checks documents.' }] }, status: 'published' };
+  assert.equal((await call('PUT', `/api/studio/${pg.id}`, edited)).data.status, 'published');
+  const pub = (await call('GET', `/api/public/pages/${pg.slug}`, null, false)).data; assert.equal(pub.data.headline, 'Draft contracts in minutes'); assert.equal(pub.product_slug, 'nexgen-legal'); assert.equal(pub.plans, undefined);
+  const seo = await import('../src/seo.js'); const sp = await seo.page(`/l/${pg.slug}`); assert.equal(sp.status, 200); assert.match(sp.body, /Draft contracts in minutes/); assert.match(await seo.sitemap(), new RegExp(`/l/${pg.slug}<`));
+  assert.equal((await call('PUT', `/api/studio/${pg.id}`, { data: { headline: '', sections: [] }, status: 'published' })).status, 400, 'an empty page cannot go live');
+  assert.equal((await call('POST', '/api/public/leads', { name: 'Lee', email: 'lee@firm-lp.test', tool: 'landing', tool_result: `/l/${pg.slug}`, product: 'nexgen-legal' }, false)).status, 200);
+  const ll = await one("SELECT source, source_detail, product_id FROM leads WHERE email='lee@firm-lp.test'"); assert.equal(ll.source, 'landing'); assert.equal(ll.product_id, legal.id);
+
+  const ad = (await call('POST', '/api/studio', { kind: 'ad', product_id: legal.id })).data;
+  assert.ok(ad.data.google.headlines.length >= 3); assert.ok(ad.data.google.headlines.every((h) => h.length <= 30)); assert.ok(ad.data.meta.primary_text.length <= 125);
+  const long = (await call('PUT', `/api/studio/${ad.id}`, { data: { ...ad.data, google: { headlines: 'A headline that is far too long for Google search ads\nShort one', descriptions: ad.data.google.descriptions } } })).data;
+  assert.ok(long.data.google.headlines.every((h) => h.length <= 30)); assert.equal(long.data.google.headlines[1], 'Short one');
+  const sa = (await call('POST', `/api/studio/${ad.id}/search-ad`)).data; assert.equal(sa.status, 'draft'); assert.equal(sa.headline, long.data.google.headlines[0]);
+
+  const vid = (await call('POST', '/api/studio', { kind: 'video', product_id: legal.id })).data;
+  assert.equal(vid.data.aspect, '16:9'); assert.ok(vid.data.scenes.length >= 3); assert.ok(vid.data.footage_prompt.length > 20);
+  const v2 = (await call('PUT', `/api/studio/${vid.id}`, { data: { ...vid.data, aspect: '9:16', scenes: [{ seconds: 99, on_screen: 'Hello', narration: 'Hi', visual: '' }, { on_screen: '', narration: '' }] } })).data;
+  assert.equal(v2.data.aspect, '9:16'); assert.equal(v2.data.scenes.length, 1); assert.equal(v2.data.scenes[0].seconds, 8, 'scene length is capped');
+  const st = (await call('POST', `/api/studio/${vid.id}/footage`)).data; assert.equal(st.footage_status, 'running'); assert.equal(runway.started[0].model, 'gemini_omni_flash_1.1'); assert.equal(runway.started[0].ratio, '720:1280'); assert.equal(runway.started[0].promptText, vid.data.footage_prompt);
+  const { checkFootage } = await import('../src/studio.js');
+  await checkFootage(); assert.equal(runway.checks, 0, 'checks are spaced out'); await q('UPDATE creatives SET footage_checked_at=NULL WHERE id=$1', [vid.id]);
+  await checkFootage(); assert.equal((await one('SELECT footage_status FROM creatives WHERE id=$1', [vid.id])).footage_status, 'running');
+  await q('UPDATE creatives SET footage_checked_at=NULL WHERE id=$1', [vid.id]); await checkFootage();
+  const done = (await call('GET', `/api/studio/${vid.id}`)).data; assert.equal(done.footage_status, 'done'); assert.equal(done.has_footage, true);
+  const file = await realFetch(`${base}/api/studio/${vid.id}/footage`, { headers: { authorization: `Bearer ${token}` } }); assert.equal(file.headers.get('content-type'), 'video/mp4'); assert.equal(await file.text(), 'fake-mp4-bytes');
+  assert.equal((await realFetch(`${base}/api/studio/${vid.id}/footage`)).status, 401, 'footage needs sign-in');
+  await call('POST', `/api/studio/${vid.id}/footage`); assert.equal((await call('POST', `/api/studio/${vid.id}/footage`)).status, 200, 'already running: no second charge');
+  await q("UPDATE creatives SET footage_status='' WHERE id=$1", [vid.id]); assert.equal((await call('POST', `/api/studio/${vid.id}/footage`)).status, 429, 'daily clip limit');
+
+  const r = await skill('studio'); assert.match(r.summary, /Drafted 3/); assert.equal((await one('SELECT count(*)::int n FROM creatives WHERE agent_id IS NOT NULL')).n, 3);
+  assert.equal((await call('DELETE', `/api/studio/${pg.id}`)).status, 200); assert.equal((await call('GET', `/api/public/pages/${pg.slug}`, null, false)).status, 404);
 });
