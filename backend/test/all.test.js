@@ -337,3 +337,12 @@ test('studio sound: voice-over through Runway, music uploads and the daily limit
   const f = await realFetch(`${base}/api/studio/music/${t.data.id}`, { headers: { authorization: `Bearer ${token}` } }); assert.equal(Buffer.from(await f.arrayBuffer()).length, mp3.length);
   assert.equal((await call('DELETE', `/api/studio/music/${t.data.id}`)).status, 200); assert.equal((await call('GET', '/api/studio/music')).data.length, 0);
 });
+
+test('studio: a NexgenAI video walks through its four agents, using only the site facts', async () => {
+  const p = await one("SELECT id FROM products WHERE slug='nexgen-ai'"); assert.ok(p, 'NexgenAI is a product');
+  const v = (await call('POST', '/api/studio', { kind: 'video', product_id: p.id })).data;
+  assert.deepEqual(v.data.scenes.map((x) => x.on_screen).slice(1, 6), ['Multi-agent system', 'Multi-agent system', 'Multi-agent system', 'Multi-agent system', 'Four AI agents. One finished result.']);
+  assert.deepEqual(v.data.scenes.slice(1, 5).map((x) => x.narration.match(/The (\w+) Agent/)[1]), ['Research', 'Analysis', 'Action', 'Quality']);
+  assert.match(v.data.scenes[0].narration, /^Meet NexgenAI: four AI agents/); assert.match(v.data.scenes.at(-1).on_screen, /From \$99 a month/);
+  assert.equal(v.product_slug, 'nexgen-ai');
+});

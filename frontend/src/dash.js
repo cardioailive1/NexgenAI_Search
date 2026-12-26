@@ -235,7 +235,7 @@ let pollT; async function openStudio(id) {
   }
   drawer(c.title, html`<form class="form" data-do="studio_save" data-id="${c.id}">${body}</form>`);
   if (c.kind === 'video') {
-    const plan = { ...d, scenes: d.scenes.length ? d.scenes : [{ seconds: 3, on_screen: c.product || 'Corverxis', narration: '', visual: '' }], product: c.product || 'Corverxis', url: `${location.host}/p/${c.product_slug || ''}` };
+    const plan = { ...d, scenes: d.scenes.length ? d.scenes : [{ seconds: 3, on_screen: c.product || 'Corverxis', narration: '', visual: '' }], product: c.product || 'Corverxis', url: `${location.host}/p/${c.product_slug || ''}`, agents: c.product_slug === 'nexgen-ai' };
     const v = mountVideo($('#vid'), plan); studioVid = { v, title: c.title };
     loadSound(c, plan);
     const el = document.querySelector('#foot video[data-src]'); if (el) blobUrl(el.dataset.src).then((u) => { el.src = u; }).catch((e) => toast(e.message, true));
