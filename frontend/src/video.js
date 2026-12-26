@@ -103,10 +103,11 @@ function layout(W, H) {
 }
 
 /** The title that names the idea: many agents, one system. */
-function caption(cx, L, u) {
+function caption(cx, L, u, headline = '') {
+  const same = (x) => headline.trim().toLowerCase().replace(/[.\s]+$/, '') === x.toLowerCase().replace(/[.\s]+$/, ''); // never say the headline twice
   cx.save(); cx.textAlign = L.cap.align; cx.textBaseline = 'middle';
-  cx.font = `800 ${u * 2.9}px Archivo, Verdana, sans-serif`; cx.fillStyle = CYAN; cx.fillText('Multi-agent system', L.cap.x, L.cap.y);
-  cx.font = `500 ${u * 2.1}px Archivo, Verdana, sans-serif`; cx.fillStyle = SOFT; cx.fillText('Four AI agents. One finished result.', L.cap.x, L.cap.y + u * 3.6);
+  const lines = [['Multi-agent system', `800 ${u * 2.9}px`, CYAN], ['Four AI agents. One finished result.', `500 ${u * 2.1}px`, SOFT]].filter(([x]) => !same(x));
+  lines.forEach(([x, f, c], i) => { cx.font = `${f} Archivo, Verdana, sans-serif`; cx.fillStyle = c; cx.fillText(x, L.cap.x, L.cap.y + i * u * 3.6); });
   cx.restore();
 }
 
@@ -117,14 +118,17 @@ export function drawFrame(cx, plan, t) {
   // NexgenAI videos show its four agents at work; other products get the plain orb, with no claim about agents.
   const L = layout(W, H); const cur = [...at].reverse().find((x) => t >= x.start && t < total - END);
   const focus = plan.agents && cur ? AGENTS.findIndex((a) => new RegExp(`\\b${a} Agent\\b`, 'i').test(`${cur.on_screen} ${cur.narration}`)) : -1;
-  orb(cx, L.ox, L.oy, L.R, t, u, !!plan.agents, focus); if (plan.agents) caption(cx, L, u);
+  orb(cx, L.ox, L.oy, L.R, t, u, !!plan.agents, focus); if (plan.agents) caption(cx, L, u, cur?.on_screen || '');
   logo(cx, u * 9, u * 9, u * 4.2);
   cx.font = `800 ${u * 3.2}px Archivo, Verdana, sans-serif`; cx.fillStyle = WHITE; cx.textBaseline = 'middle'; cx.fillText('CORVERXIS', u * 15, u * 8.4);
   cx.font = `500 ${u * 1.8}px Archivo, Verdana, sans-serif`; cx.fillStyle = STEEL; cx.fillText('NexGen', u * 15, u * 11.6);
 
   const end = t >= total - END; const s = end ? null : [...at].reverse().find((x) => t >= x.start) || at[0];
-  const local = end ? t - (total - END) : t - s.start; const dur = end ? END : s.seconds;
+  // Scenes in a row with the same headline keep it on screen: it fades in once and out once, and only the step line changes.
+  let g0 = s, g1 = s; if (!end) { let i = at.indexOf(s); while (i > 0 && at[i - 1].on_screen === s.on_screen) g0 = at[--i]; i = at.indexOf(s); while (i < at.length - 1 && at[i + 1].on_screen === s.on_screen) g1 = at[++i]; }
+  const local = end ? t - (total - END) : t - g0.start; const dur = end ? END : g1.start + g1.seconds - g0.start;
   const alpha = Math.min(ease(local / 0.45), ease((dur - local) / 0.35)); const rise = (1 - ease(local / 0.6)) * u * 4;
+  const sl = end ? 0 : t - s.start; const stepAlpha = end ? 0 : Math.min(ease(sl / 0.45), ease((s.seconds - sl) / 0.35));
   cx.save(); cx.globalAlpha = Math.max(0, alpha);
   const maxW = L.textW - u * 18; const left = u * 9;
   if (end) {
@@ -136,6 +140,12 @@ export function drawFrame(cx, plan, t) {
     const lines = wrap(cx, s.on_screen, maxW).slice(0, 4); const lh = u * big * 1.08; const top = H * L.mid - (lines.length * lh) / 2 + rise;
     lines.forEach((l, i) => cx.fillText(l, left, top + i * lh + lh / 2));
     cx.fillStyle = CYAN; cx.fillRect(left, top - u * 3.2, u * 8, u * 0.7);
+    // In a NexgenAI video, a scene about one agent shows which of the four is working, under the headline.
+    const fi = plan.agents ? AGENTS.findIndex((a) => new RegExp(`\\b${a} Agent\\b`, 'i').test(s.narration)) : -1;
+    if (fi >= 0 && !new RegExp(`\\b${AGENTS[fi]} Agent\\b`, 'i').test(s.on_screen)) {
+      cx.globalAlpha = Math.max(0, Math.min(alpha, stepAlpha)); cx.font = `700 ${u * 3.6}px Archivo, Verdana, sans-serif`; cx.fillStyle = CYAN;
+      cx.fillText(`Step ${fi + 1} of ${AGENTS.length}: ${AGENTS[fi]} Agent`, left, top + lines.length * lh + u * 3.6 + (1 - ease(sl / 0.6)) * u * 3);
+    }
   }
   cx.restore();
   // Captions: what the narrator says, so the video works with the sound off.

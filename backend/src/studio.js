@@ -52,11 +52,11 @@ function template(kind, p, brief) {
   if (p.slug === 'nexgen-ai') return { aspect: '16:9', footage_seconds: 8, footage_prompt: 'A small team in a bright, modern office hands a task to a laptop; on screen, four soft panels light up one after another as the work moves along. Calm daylight, slow push-in, no readable text, no logos.',
     // The agents' jobs, as the NexgenAI site describes them.
     scenes: [{ seconds: 4, on_screen: 'Meet NexgenAI', narration: `Meet ${p.name}: ${s(p.tagline, 120).replace(/^./, (c) => c.toLowerCase())}.`, visual: 'The four agents around the core' },
-      { seconds: 3, on_screen: 'Research Agent', narration: 'The Research Agent gathers and structures what matters.', visual: 'Research Agent lights up' },
-      { seconds: 3, on_screen: 'Analysis Agent', narration: 'The Analysis Agent finds patterns, risks and priorities.', visual: 'Analysis Agent lights up' },
-      { seconds: 3, on_screen: 'Action Agent', narration: 'The Action Agent writes the deliverable you asked for.', visual: 'Action Agent lights up' },
-      { seconds: 3, on_screen: 'Quality Agent', narration: 'The Quality Agent checks it before you see it.', visual: 'Quality Agent lights up' },
-      { seconds: 4, on_screen: 'Four AI agents. One finished result.', narration: 'You get a reviewed deliverable instead of a first draft.', visual: 'Work passes round all four agents' },
+      { seconds: 3, on_screen: 'Multi-agent system', narration: 'The Research Agent gathers and structures what matters.', visual: 'Research Agent lights up' },
+      { seconds: 3, on_screen: 'Multi-agent system', narration: 'The Analysis Agent finds patterns, risks and priorities.', visual: 'Analysis Agent lights up' },
+      { seconds: 3, on_screen: 'Multi-agent system', narration: 'The Action Agent writes the deliverable you asked for.', visual: 'Action Agent lights up' },
+      { seconds: 3, on_screen: 'Multi-agent system', narration: 'The Quality Agent checks it before you see it.', visual: 'Quality Agent lights up' },
+      { seconds: 4, on_screen: 'Four AI agents. One finished result.', narration: 'Together, they give you a reviewed deliverable instead of a first draft.', visual: 'Work passes round all four agents' },
       { seconds: 4, on_screen: price || 'Try NexgenAI', narration: `${price ? `${price.replace('From', 'Plans start at')}. ` : ''}Try ${p.name} today.`, visual: 'Call to action' }] };
   return { aspect: '16:9', footage_seconds: 8, footage_prompt: `A calm, modern workplace where ${p.ideal_customer || 'a small team'} works with ${s(p.tagline, 120).toLowerCase()}. Soft daylight, slow camera movement, no text, no logos.`,
     scenes: [{ seconds: 3, on_screen: p.name, narration: `Meet ${p.name}.`, visual: 'Logo and product name' }, { seconds: 4, on_screen: p.tagline, narration: p.tagline, visual: 'Tagline' },
