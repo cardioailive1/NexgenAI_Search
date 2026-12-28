@@ -17,6 +17,11 @@ const NOT_YET = { soon: 'It is not available yet: hosting is coming soon and no 
 const RULES = `If the product facts give a status saying it is not available, say so plainly and invite people to get updates; never offer a demo, a trial, a price or a purchase. Write like a helpful person: short, plain, specific, no hype, no exclamation marks. Use only the product facts given. Never invent customers, numbers, results, reviews, awards, discounts or deadlines. ${UNTRUSTED}`;
 
 export const PAGE_SECTIONS = 6;
+/** Words for the screen: a line that fits stays whole; a long one shows its first clause, and the narration says it all. */
+export function onScreen(t) {
+  t = String(t || '').trim(); if (t.length <= 66) return t;
+  const head = t.split(/[:,;]| - /)[0].trim(); return head.length >= 8 && head.length <= 66 ? head : fit(t, 66);
+}
 export const KINDS = { page: 'Landing page', ad: 'Ad copy', video: 'Video' };
 export const ASPECTS = ['16:9', '9:16', '1:1'];
 /** Runway's preset voices offered for voice-overs (all of them work with the Eleven voice models). */
@@ -75,8 +80,8 @@ function template(kind, p, brief) {
       { seconds: 4, on_screen: 'Four AI agents. One finished result.', narration: 'Together, they give you a reviewed deliverable instead of a first draft.', visual: 'Work passes round all four agents' },
       { seconds: 4, on_screen: price || 'Try NexgenAI', narration: `${price ? `${price.replace('From', 'Plans start at')}. ` : ''}Try ${p.name} today.`, visual: 'Call to action' }] };
   return { aspect: '16:9', footage_seconds: 8, footage_prompt: `A calm, modern workplace where ${p.ideal_customer || 'a small team'} works with ${s(p.tagline, 120).toLowerCase()}. Soft daylight, slow camera movement, no text, no logos.`,
-    scenes: [{ seconds: 3, on_screen: p.name, narration: `Meet ${p.name}.`, visual: 'Logo and product name' }, { seconds: 4, on_screen: p.tagline, narration: p.tagline, visual: 'Tagline' },
-      ...(p.features || []).slice(0, 4).map((f) => ({ seconds: f.length > 60 ? 4 : 3, on_screen: f.length > 60 && f.includes(':') ? f.split(':')[0] : fit(f, 70), narration: s(f, 240).replace(/([^.])$/, '$1.'), visual: 'Feature' })), /* the short part on screen, the whole line spoken */ NOT_YET[p.status] ? { seconds: 4, on_screen: p.status === 'soon' ? 'Coming soon' : 'In research', narration: `${NOT_YET[p.status].replace(/^It/, p.name)} Follow along for updates.`, visual: 'Status' } : { seconds: 4, on_screen: price || 'Ask for a demo', narration: `${price ? `${price}. ` : ''}${brief ? '' : 'Ask us for a demo.'}`.trim() || 'Ask us for a demo.', visual: 'Call to action' }] };
+    scenes: [{ seconds: 3, on_screen: p.name, narration: `Meet ${p.name}.`, visual: 'Logo and product name' }, { seconds: 4, on_screen: onScreen(p.tagline), narration: `${p.tagline}.`, visual: 'Tagline' },
+      ...(p.features || []).slice(0, 4).map((f) => ({ seconds: f.length > 60 ? 4 : 3, on_screen: onScreen(f), narration: s(f, 240).replace(/([^.])$/, '$1.'), visual: 'Feature' })), /* the short part on screen, the whole line spoken */ NOT_YET[p.status] ? { seconds: 4, on_screen: p.status === 'soon' ? 'Coming soon' : 'In research', narration: `${NOT_YET[p.status].replace(/^It/, p.name)} Follow along for updates.`, visual: 'Status' } : { seconds: 4, on_screen: price || 'Ask for a demo', narration: `${price ? `${price}. ` : ''}${brief ? '' : 'Ask us for a demo.'}`.trim() || 'Ask us for a demo.', visual: 'Call to action' }] };
 }
 
 const PROMPTS = {
@@ -227,12 +232,12 @@ export const publicMedia = (id) => one(`SELECT m.mime, m.bytes FROM studio_media
 // ── Drafts for every product at once ───────────────────────────────
 let allJob = null;
 /** Starts drafting the given kinds for every active product that has none of that kind yet. Runs in the background. */
-export function makeForAll(kinds = ['page', 'video']) {
+export function makeForAll(kinds = ['page', 'video'], only = null) {
   if (allJob?.running) return allJob;
   allJob = { running: true, made: 0, skipped: 0, failed: 0, kinds };
   (async () => {
     try {
-      for (const p of await q('SELECT id FROM products WHERE active ORDER BY sort, id')) for (const kind of kinds) {
+      for (const p of await q('SELECT id FROM products WHERE active AND ($1::int[] IS NULL OR id = ANY($1)) ORDER BY sort, id', [only])) for (const kind of kinds) {
         if (await one('SELECT 1 FROM creatives WHERE product_id=$1 AND kind=$2', [p.id, kind])) { allJob.skipped++; continue; }
         try { await make({ kind, productId: p.id }); allJob.made++; } catch (e) { allJob.failed++; console.warn('[studio] draft failed:', e.message); }
       }
@@ -242,8 +247,14 @@ export function makeForAll(kinds = ['page', 'video']) {
 }
 export const allStatus = () => allJob || { running: false };
 
-/** Once per site: drafts a landing page and a video for every product, so Studio is filled without anyone pressing the button. */
-export async function draftAllOnce() {
-  const r = await one("INSERT INTO settings VALUES ('studio_drafted_all_v1','true') ON CONFLICT DO NOTHING RETURNING 1");
-  return r ? makeForAll(['page', 'video']) : null;
+/**
+ * Gives every product a landing page and a video in Studio once: all of them on a new site, and each product added later
+ * on the next start. A product that already has drafts is only marked, so drafts someone deleted are not made again.
+ */
+export async function draftNewProducts() {
+  const todo = [];
+  for (const p of await q("SELECT p.id, EXISTS (SELECT 1 FROM creatives c WHERE c.product_id=p.id) has FROM products p WHERE p.active AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = 'studio_drafted_p' || p.id)")) {
+    await q("INSERT INTO settings VALUES ($1,'true') ON CONFLICT DO NOTHING", [`studio_drafted_p${p.id}`]); if (!p.has) todo.push(p.id);
+  }
+  return todo.length ? makeForAll(['page', 'video'], todo) : null;
 }
