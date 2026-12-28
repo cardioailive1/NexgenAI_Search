@@ -47,8 +47,11 @@ const AGENTS = [ // name, skill, every N minutes, config, instructions
 ];
 /** Agents added after launch: created once on sites seeded before they existed, so a later deletion sticks. */
 // The NexGen models, from the NexGen product page. Base model names stay out of public copy; status is stated plainly.
-const MODEL_PAGE = 'https://nexgenaiconsole.com/product';
+const MODEL_PAGE = 'https://corverxis.com/product'; // the main NexGen product page
+const OLD_MODEL_PAGE = 'https://nexgenaiconsole.com/product';
 const LATER_PRODUCTS = [
+  ['nexgen-models', 'NexGen models', 'Fine-tuned models and the Axiom series, safety built in', 'NexGen is Corverxis\'s family of fine-tuned models, Flash, Pro and Ultra, plus Axiom, our own multimodal mixture-of-experts series built from scratch. Every request passes a safety layer, and the PROOF suite checks models before they serve anyone. Status is stated plainly on every model.',
+    ['NexGen Flash and Pro: available in the Console and the API', 'NexGen Ultra: hosting soon', 'Axiom series: in research, with Seed as a proof and Core, Apex and the 1.8T design target as designs', 'Screening on every request, Standard or Strict, that cannot be turned off', 'PROOF safety and quality suite gates fine-tuned endpoints', 'Fine-tuning with LoRA, knowledge bases, agents, batch jobs and evaluations in the Console'], 'nexgen, nexgen models, corverxis models, llm, language models, ai models, fine-tuned models, axiom, mixture of experts, ai safety, guardrails, model api', 'developers, software companies, enterprises building AI features, AI researchers', MODEL_PAGE, [], 'available'],
   ['nexgen-flash', 'NexGen Flash', 'A fast, low-cost language model for high-volume work', 'A fine-tuned 9B dense model from Corverxis, with a safety layer that screens every request. Call it in the NexGen Console or through the NexGen API as nexgen-flash-v1.',
     ['Available now in the Console and the API', 'Fine-tuned 9B dense model', 'Takes in text', 'Screening on every request, Standard or Strict', 'Fine-tune it further with LoRA in the Console'], 'nexgen flash, nexgen-flash-v1, llm, language model, fast model, low cost model, api, fine-tuned model, 9b, text model, chat completions', 'developers, startups building with AI, software companies, teams with high-volume text work', MODEL_PAGE, [], 'available'],
   ['nexgen-pro', 'NexGen Pro', 'The balanced production model, with vision', 'A fine-tuned 27B dense model from Corverxis that reads text and images, with a safety layer that screens every request. Call it in the NexGen Console or through the NexGen API as nexgen-pro-v1.',
@@ -60,11 +63,15 @@ const LATER_PRODUCTS = [
 ];
 /** Adds products that came after the first setup, once each, so a deleted product stays deleted. */
 async function laterProducts() {
+  // The models moved to the main product page; only links nobody has changed are moved.
+  await q('UPDATE products SET url=$1 WHERE url=$2', [MODEL_PAGE, OLD_MODEL_PAGE]);
   for (const [slug, name, tagline, description, features, keywords, ideal, url, plans, status] of LATER_PRODUCTS) {
     const key = `product_added_${slug}`; if (await one('SELECT 1 FROM settings WHERE key=$1', [key])) continue;
     await q('INSERT INTO products (slug,name,tagline,description,features,keywords,ideal_customer,url,plans,status,sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,2) ON CONFLICT (slug) DO NOTHING',
       [slug, name, tagline, description, JSON.stringify(features), keywords, ideal, url, JSON.stringify(plans), status]);
     await q("INSERT INTO settings VALUES ($1,'true') ON CONFLICT DO NOTHING", [key]);
+    // The search engine reads the main product page for the family product.
+    if (slug === 'nexgen-models') { const p = await one('SELECT id FROM products WHERE slug=$1', [slug]); if (p) await q('INSERT INTO sources (url,product_id,max_pages) VALUES ($1,$2,5) ON CONFLICT DO NOTHING', [MODEL_PAGE, p.id]); }
   }
 }
 const LATER_AGENTS = [['Studio', 'studio', 10080, { kinds: ['page', 'ad', 'video'] }, 'A landing page, ad copy and a short video for the product with the least marketing so far.']];

@@ -372,6 +372,7 @@ test('studio: landing pages get full text and a video that shows once the page i
 
 test('products: the NexGen models are listed with honest status, and only available ones are offered', async () => {
   const list = (await call('GET', '/api/public/products', null, false)).data; const by = Object.fromEntries(list.map((p) => [p.slug, p]));
+  assert.equal(by['nexgen-models']?.status, 'available'); assert.equal((await one("SELECT url FROM products WHERE slug='nexgen-flash'")).url, 'https://corverxis.com/product');
   for (const [slug, status] of [['nexgen-flash', 'available'], ['nexgen-pro', 'available'], ['nexgen-ultra', 'soon'], ['axiom-series', 'research']]) assert.equal(by[slug]?.status, status, slug);
   const all = JSON.stringify(await q("SELECT * FROM products WHERE slug IN ('nexgen-flash','nexgen-pro','nexgen-ultra','axiom-series')"));
   assert.doesNotMatch(all, /qwen/i, 'no base model names in public copy'); assert.match(all, /The 1\.8T design target: .*A design only, with no compute committed to it/, 'the 1.8T design is shown as a design'); assert.doesNotMatch(all, /\btrained\b/i, 'Axiom is described by its status');
@@ -398,7 +399,11 @@ test('studio: drafts a landing page and a video for every product, saying plainl
   assert.equal(ul.data.scenes.at(-1).on_screen, 'Coming soon');
   const vids = await q("SELECT data FROM creatives WHERE kind='video'"); assert.ok(vids.every((v) => v.data.scenes.every((x) => x.on_screen.length < 70)), 'words on screen are never cut off');
   assert.equal((await call('POST', '/api/studio/all', {})).data.made, 0, 'running it again makes no duplicates');
-  const { draftAllOnce } = await import('../src/studio.js'); await q("DELETE FROM settings WHERE key='studio_drafted_all_v1'");
-  assert.ok(await draftAllOnce(), 'drafts automatically the first time'); await new Promise((r) => setTimeout(r, 300)); assert.equal(await draftAllOnce(), null, 'and only once');
+  const { draftNewProducts } = await import('../src/studio.js');
+  assert.equal(await draftNewProducts(), null, 'products with drafts are only marked');
+  const np = (await call('POST', '/api/products', { slug: 'later-app', name: 'Later App', tagline: 'Added after setup', description: 'A product added later.', features: ['One thing'], keywords: 'later', ideal_customer: 'teams', url: 'https://example.com', plans: [] })).data;
+  assert.ok(await draftNewProducts(), 'a product added later gets drafts on the next start'); await new Promise((r) => setTimeout(r, 400));
+  assert.equal((await one('SELECT count(*)::int n FROM creatives WHERE product_id=$1', [np.id])).n, 2);
+  await q('DELETE FROM creatives WHERE product_id=$1', [np.id]); assert.equal(await draftNewProducts(), null, 'deleted drafts are not made again');
   await new Promise((r) => setTimeout(r, 200));
 });
